@@ -5,6 +5,7 @@ import { CONFIG } from "./config.js";
 import { checkBearer } from "./auth.js";
 import { mountOAuth, verifyAccessToken, wwwAuthenticate } from "./oauth.js";
 import { registerTools } from "./tools.js";
+import { INSTRUCTIONS } from "./instructions.js";
 
 const app = express();
 // Тело /mcp — текст надиктовки, мегабайты ни к чему (nginx тоже режет на 256k).
@@ -88,7 +89,7 @@ app.post("/mcp", async (req: Request, res: Response) => {
   }
 
   // Stateless: свой server+transport на запрос. Для одного пользователя дёшево и без сессий/SSE.
-  const server = new McpServer({ name: "opora-mcp", version: "0.1.0" });
+  const server = new McpServer({ name: "opora-mcp", version: "0.1.0" }, { instructions: INSTRUCTIONS });
   registerTools(server);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => {
