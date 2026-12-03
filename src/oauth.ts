@@ -40,12 +40,34 @@ function verifyPkce(verifier: string, challenge: string): boolean {
 }
 
 // ── Redirect_uri: строгий allowlist. Никогда не редиректим на непроверенный URI ─
-function redirectAllowed(uri: string): boolean {
-  return (O.redirectAllowlist as readonly string[]).includes(uri);
+// ChatGPT (prompt-9090): если сервер авторизации не объявляет RFC 9207 iss — коннектор получает redirect вида
+// https://chatgpt.com/connector/oauth/{callback_id} (id генерирует ChatGPT на подключение). Разрешаем ТОЛЬКО этот
+// шаблон на хосте chatgpt.com по https, без query/fragment/userinfo/порта; остальное — точный список из config.
+const CHATGPT_CALLBACK_RE = /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,200}$/;
+export function redirectAllowed(uri: string): boolean {
+  return (O.redirectAllowlist as readonly string[]).includes(uri) || CHATGPT_CALLBACK_RE.test(uri);
+}
+
+// ── Клиенты ───────────────────────────────────────────────────────────────────
+// 1) Статический (Claude): client_id/secret из .env, вводит владелец; confidential, secret обязателен на /token.
+// 2) DCR (ChatGPT; RFC 7591): /register выдаёт БЕЗ ХРАНЕНИЯ подписанный client_id (JWT typ=dcr с зашитым списком
+//    redirect_uris, прошедших redirectAllowed). Клиент публичный (auth method none): защита — PKCE S256 + строгий
+//    redirect + кодовая фраза владельца на экране согласия. Сервер без состояния: рестарт не рвёт подключение.
+type ClientInfo = { kind: "static" | "dcr"; redirectUris?: string[] };
+function lookupClient(clientId: string): ClientInfo | null {
+  if (safeEqual(clientId, O.clientId)) return { kind: "static" };
+  const p = verifyJwt(clientId, O.signingKey);
+  if (p && p.typ === "dcr" && p.iss === O.issuer && Array.isArray(p.ru)) return { kind: "dcr", redirectUris: p.ru as string[] };
+  return null;
+}
+/** redirect_uri допустим для клиента: в общем allowlist И (для DCR) в списке, зарегистрированном этим клиентом. */
+function redirectOkFor(c: ClientInfo | null, uri: string): boolean {
+  if (!c || !redirectAllowed(uri)) return false;
+  return c.kind === "static" || (c.redirectUris ?? []).includes(uri);
 }
 
 // ── Хранилище кодов: in-memory, короткий TTL, одноразовые ────────────────────
-type CodeRec = { challenge: string; redirectUri: string; scope: string; exp: number };
+type CodeRec = { challenge: string; redirectUri: string; scope: string; exp: number; clientId: string };
 const codes = new Map<string, CodeRec>();
 const CODE_TTL_MS = 60_000;
 
@@ -68,9 +90,9 @@ setInterval(() => {
 }, 60_000).unref();
 
 // ── Выпуск токенов ────────────────────────────────────────────────────────────
-function issueTokens(scope: string): Record<string, unknown> {
+function issueTokens(scope: string, clientId: string): Record<string, unknown> {
   const now = Math.floor(Date.now() / 1000);
-  const base = { iss: O.issuer, sub: O.ownerSub, aud: O.resource, gen: O.tokenGen };
+  const base = { iss: O.issuer, sub: O.ownerSub, aud: O.resource, gen: O.tokenGen, cid: clientId };
   const access = signJwt(
     { ...base, typ: "access", scope, iat: now, exp: now + O.accessTtlSec },
     O.signingKey,
@@ -103,6 +125,16 @@ export function verifyAccessToken(token: string): boolean {
   );
 }
 
+function presentedClientId(req: Request): string {
+  const basic = req.header("authorization");
+  if (basic && basic.startsWith("Basic ")) {
+    const dec = Buffer.from(basic.slice(6).trim(), "base64").toString("utf8");
+    const i = dec.indexOf(":");
+    if (i >= 0) return decodeURIComponent(dec.slice(0, i));
+  }
+  return String(req.body?.client_id ?? "");
+}
+
 // ── Аутентификация клиента на /token (client_secret_post | client_secret_basic) ─
 function authClient(req: Request): boolean {
   let id = "";
@@ -127,7 +159,7 @@ function authClient(req: Request): boolean {
 
 // ── HTML экрана согласия (без JS; inline-стиль — CSP на /authorize ослаблен) ──
 function loginPage(params: Record<string, string>, error?: string): string {
-  const hidden = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method"]
+  const hidden = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"]
     .map((k) => `<input type="hidden" name="${k}" value="${escapeAttr(params[k] ?? "")}">`)
     .join("");
   const err = error ? `<p class="err">${escapeHtml(error)}</p>` : "";
@@ -172,7 +204,7 @@ function errorPage(res: Response, status: number, msg: string): void {
 }
 
 // ── Валидация общих параметров authorize (GET и POST) ────────────────────────
-type AzParams = { response_type: string; client_id: string; redirect_uri: string; scope: string; state: string; code_challenge: string; code_challenge_method: string };
+type AzParams = { response_type: string; client_id: string; redirect_uri: string; scope: string; state: string; code_challenge: string; code_challenge_method: string; resource: string };
 function readAzParams(src: Record<string, unknown>): AzParams {
   const s = (k: string) => String(src[k] ?? "");
   return {
@@ -183,12 +215,15 @@ function readAzParams(src: Record<string, unknown>): AzParams {
     state: s("state"),
     code_challenge: s("code_challenge"),
     code_challenge_method: s("code_challenge_method"),
+    resource: s("resource"),
   };
 }
 /** Валидность параметров, независимая от redirect_uri (её проверяем отдельно, до любого редиректа). */
 function azParamsError(p: AzParams): string | null {
   if (p.response_type !== "code") return "response_type должен быть code";
-  if (!safeEqual(p.client_id, O.clientId)) return "неизвестный client_id";
+  if (!lookupClient(p.client_id)) return "неизвестный client_id";
+  // RFC 8707: ChatGPT передаёт resource; чужой ресурс не обслуживаем.
+  if (p.resource && p.resource !== O.resource) return "resource не совпадает с этим MCP-сервером";
   if (!p.code_challenge) return "нужен code_challenge (PKCE)";
   if (p.code_challenge_method !== "S256") return "code_challenge_method должен быть S256";
   return null;
@@ -212,8 +247,37 @@ export function mountOAuth(app: Express): void {
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
-      token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic"],
+      token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic", "none"],
       scopes_supported: [...SCOPES],
+      registration_endpoint: `${O.issuer}/register`, // RFC 7591 DCR (ChatGPT)
+      authorization_response_iss_parameter_supported: true, // RFC 9207 → фиксированный redirect ChatGPT
+    });
+  });
+
+  // RFC 7591 — динамическая регистрация. Принимает ТОЛЬКО redirect_uris из allowlist (Claude/ChatGPT),
+  // ничего не хранит (client_id — подписанный JWT), даёт публичного клиента (PKCE обязателен).
+  const regHits: number[] = [];
+  app.post("/register", (req, res) => {
+    const now = Date.now();
+    while (regHits.length && now - regHits[0] > 60_000) regHits.shift();
+    if (regHits.length >= 20) return res.status(429).json({ error: "temporarily_unavailable" });
+    regHits.push(now);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const uris = Array.isArray(b.redirect_uris) ? b.redirect_uris : [];
+    if (uris.length < 1 || uris.length > 5 || !uris.every((u) => typeof u === "string" && redirectAllowed(u))) {
+      return res.status(400).json({ error: "invalid_redirect_uri", error_description: "redirect_uri не в списке разрешённых" });
+    }
+    const iat = Math.floor(now / 1000);
+    const clientId = signJwt({ typ: "dcr", iss: O.issuer, ru: uris, iat, nonce: randomBytes(8).toString("hex") }, O.signingKey);
+    res.status(201).json({
+      client_id: clientId,
+      client_id_issued_at: iat,
+      redirect_uris: uris,
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope: SCOPES.join(" "),
+      client_name: typeof b.client_name === "string" ? b.client_name.slice(0, 100) : undefined,
     });
   });
 
@@ -232,7 +296,7 @@ export function mountOAuth(app: Express): void {
   app.get("/authorize", (req, res) => {
     const p = readAzParams(req.query as Record<string, unknown>);
     // redirect_uri валидируем ПЕРВЫМ и никогда не редиректим на непроверенный.
-    if (!redirectAllowed(p.redirect_uri)) return errorPage(res, 400, "redirect_uri не в списке разрешённых");
+    if (!redirectOkFor(lookupClient(p.client_id), p.redirect_uri)) return errorPage(res, 400, "redirect_uri не в списке разрешённых");
     const err = azParamsError(p);
     if (err) return errorPage(res, 400, err);
     res.type("html").send(loginPage(p as unknown as Record<string, string>));
@@ -240,7 +304,7 @@ export function mountOAuth(app: Express): void {
 
   app.post("/authorize", (req, res) => {
     const p = readAzParams(req.body as Record<string, unknown>);
-    if (!redirectAllowed(p.redirect_uri)) return errorPage(res, 400, "redirect_uri не в списке разрешённых");
+    if (!redirectOkFor(lookupClient(p.client_id), p.redirect_uri)) return errorPage(res, 400, "redirect_uri не в списке разрешённых");
     const err = azParamsError(p);
     if (err) return errorPage(res, 400, err);
 
@@ -251,9 +315,10 @@ export function mountOAuth(app: Express): void {
     }
 
     const scope = grantedScope(p.scope);
-    const code = putCode({ challenge: p.code_challenge, redirectUri: p.redirect_uri, scope, exp: Date.now() + CODE_TTL_MS });
+    const code = putCode({ challenge: p.code_challenge, redirectUri: p.redirect_uri, scope, exp: Date.now() + CODE_TTL_MS, clientId: p.client_id });
     const url = new URL(p.redirect_uri);
     url.searchParams.set("code", code);
+    url.searchParams.set("iss", O.issuer); // RFC 9207 — ChatGPT отвергает ответ без iss
     if (p.state) url.searchParams.set("state", p.state);
     res.redirect(302, url.toString());
   });
@@ -263,10 +328,14 @@ export function mountOAuth(app: Express): void {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const grant = String(body.grant_type ?? "");
 
-    if (!authClient(req)) {
+    // Клиент: статический — по секрету; DCR-клиент публичный (client_id = подписанный JWT), PKCE обязателен ниже.
+    const presentedId = presentedClientId(req);
+    const client = lookupClient(presentedId);
+    if (!client || (client.kind === "static" && !authClient(req))) {
       res.set("WWW-Authenticate", 'Basic realm="opora-mcp"');
       return res.status(401).json({ error: "invalid_client" });
     }
+    if (body.resource && String(body.resource) !== O.resource) return res.status(400).json({ error: "invalid_target" });
 
     if (grant === "authorization_code") {
       const code = String(body.code ?? "");
@@ -275,8 +344,9 @@ export function mountOAuth(app: Express): void {
       const rec = takeCode(code);
       if (!rec) return res.status(400).json({ error: "invalid_grant" });
       if (!safeEqual(redirectUri, rec.redirectUri)) return res.status(400).json({ error: "invalid_grant" });
+      if (!safeEqual(presentedId, rec.clientId)) return res.status(400).json({ error: "invalid_grant" });
       if (!verifier || !verifyPkce(verifier, rec.challenge)) return res.status(400).json({ error: "invalid_grant" });
-      return res.json(issueTokens(rec.scope));
+      return res.json(issueTokens(rec.scope, rec.clientId));
     }
 
     if (grant === "refresh_token") {
@@ -285,7 +355,8 @@ export function mountOAuth(app: Express): void {
       if (!p || p.typ !== "refresh" || p.iss !== O.issuer || p.aud !== O.resource || p.sub !== O.ownerSub || p.gen !== O.tokenGen) {
         return res.status(400).json({ error: "invalid_grant" });
       }
-      return res.json(issueTokens(String(p.scope ?? "pochva offline_access")));
+      if (typeof p.cid !== "string" || !safeEqual(presentedId, p.cid)) return res.status(400).json({ error: "invalid_grant" });
+      return res.json(issueTokens(String(p.scope ?? "pochva offline_access"), p.cid));
     }
 
     return res.status(400).json({ error: "unsupported_grant_type" });

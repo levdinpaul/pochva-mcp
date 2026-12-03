@@ -5,6 +5,7 @@
 ## Где что
 - Точка входа/HTTP-сервер -> `src/server.ts` (express, Streamable HTTP `/mcp`, rate limit)
 - MCP-tools (opora_*/pochva_*) -> `src/tools.ts` (описания tools -> вызовы REST ядра)
+- Правила MCP (prompt-9090): единый источник инструкции -> `src/instructions.ts` (initialize.instructions + `opora_get_instructions`); инструменты people/prefs -> `src/rulesTools.ts`; OAuth для ChatGPT (DCR `/register`, iss, allowlist) -> `src/oauth.ts`, `src/config.ts`; тесты `npm run test:rules`
 - Клиент к ядру pochva-core -> `src/coreClient.ts` (сервисный Bearer, HTTP к `/api/*`)
 - Auth входа (Bearer владельца) -> `src/auth.ts`
 - OAuth для Claude-коннектора -> `src/oauth.ts`, `src/jwt.ts`

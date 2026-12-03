@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { core, query } from "./coreClient.js";
 import { registerNotesTools } from "./notesTools.js";
+import { registerRulesTools } from "./rulesTools.js";
 
 /** Единый формат ответа tool: текстовый блок с JSON от ядра. */
 function ok(data: unknown) {
@@ -12,7 +13,7 @@ function ok(data: unknown) {
 const CATEGORY = z
   .enum(["language_education", "work", "health", "family", "finance", "growth", "documents", "home"])
   .describe(
-    "Категория (независима от направления). Если direction не задан, он выводится: language_education→lang, documents→doc, finance→money, family→kids, home→home, work/health/growth→self",
+    "Категория (независима от направления) — выбирайте по смыслу: врач/лечение/спорт→health; немецкий/курсы/экзамен/учёба→language_education; работа/заказчики/проекты→work; платежи/счета/налоги/банк→finance; дети/школа/семья→family; ремонт/квартира/быт→home; справки/паспорт/ведомства→documents; саморазвитие/привычки→growth. Не уверены — спросите пользователя. Если direction не задан, он выводится: language_education→lang, documents→doc, finance→money, family→kids, home→home, work/health/growth→self",
   );
 const PLAN_FIELDS = {
   category: CATEGORY.optional(),
@@ -22,7 +23,12 @@ const PLAN_FIELDS = {
   personal: z
     .boolean()
     .optional()
-    .describe("true — в ЛИЧНОЕ пространство (видно только мне); false — в семейное. Не задано — как раньше (умолчание пространства)"),
+    .describe("true — в ЛИЧНОЕ пространство (видно только мне); false — в СЕМЕЙНОЕ, только если пользователь прямо так сказал. Не задано — берётся настройка пользователя (по умолчанию личное, см. opora_get_preferences)"),
+  people: z
+    .union([z.string(), z.array(z.string()).max(20)])
+    .nullable()
+    .optional()
+    .describe("Кому назначено: id или имя человека (или массив). Имя неоднозначно/не найдено — ошибка со списком вариантов, уточните у пользователя. Список — opora_people. [] — снять; не передано — без изменений. Не путать с personal (пространство)"),
 };
 const RECURRENCE = z
   .object({
@@ -73,6 +79,8 @@ function parseMoneyText(text: string): { kind: "income" | "expense"; amount: num
  * Контракт эндпоинтов финализируется в Фазе 1 (M3) — при расхождении правим здесь и в ядре синхронно.
  */
 export function registerTools(server: McpServer): void {
+  registerRulesTools(server);
+
   server.registerTool(
     "opora_ingest",
     {
@@ -90,11 +98,12 @@ export function registerTools(server: McpServer): void {
       title: "Добавить явно",
       description:
         "Явно создать сущность, когда тип уже известен. КАЛЕНДАРЬ vs ДНЕВНИК: всё, что назначено на время/день и должно случиться (термин, приём врача, урок, встреча, серия занятий) → type=event; поездки, факты и заметки о прошедшем дне → opora_entry_add (дневник), НЕ event. Дело без времени → task. " +
-        "Ответ: status created | exists (повтор, дубль не создан) | conflict (событие пересекается — не создано, см. conflicts). Много записей сразу → opora_batch.",
+        "Ответ: status created | exists (повтор, дубль не создан) | conflict (событие пересекается — не создано, см. conflicts). Много записей сразу → opora_batch. " +
+        "По умолчанию запись ЛИЧНАЯ (personal не задан → настройка пользователя); семейное — personal=false только по прямому указанию. Про человека — people (id/имя, см. opora_people). У задачи обязательно category или direction (выбор — в описании category; не уверены — спросите).",
       inputSchema: {
         type: z.enum(["task", "document", "event", "entry"]).describe("Тип сущности"),
         text: z.string().optional().describe("Текст задачи/записи, заголовок события или название документа"),
-        direction: z.string().optional().describe("Код направления (doc/home/lang/money/kids/self)"),
+        direction: z.string().optional().describe("Код направления/сферы (doc/home/lang/money/kids/self или свой из opora_get_preferences→spheres). У задачи нужен direction или category"),
         date: z.string().optional().describe("Дата YYYY-MM-DD: задача to due, документ to expires_on, запись to on_date, событие без времени to день"),
         size: z.enum(["big", "small"]).optional().describe("Размер задачи"),
         starts_at: z.string().optional().describe("Событие: начало «YYYY-MM-DD HH:MM» (Europe/Berlin) или ISO"),
@@ -119,6 +128,7 @@ export function registerTools(server: McpServer): void {
         priority: a.priority,
         status: a.status,
         personal: a.personal,
+        people: a.people,
         idempotency_key: a.idempotency_key,
       };
       switch (a.type) {
@@ -158,7 +168,7 @@ export function registerTools(server: McpServer): void {
       description:
         "До 200 операций за ОДИН вызов (план на неделю/семестр, импорт расписания) — вместо десятков opora_add. Каждая операция в своей транзакционной точке: ошибка/конфликт одной не трогает остальные; ответ results[] — статус по каждой (created/exists/updated/deleted/already_deleted/cancelled/restored/conflict/not_found/error) + summary. " +
         "Повтор того же пакета дублей не создаёт (batch_key или idempotency_key у операции, иначе естественный ключ). " +
-        "op: add {kind, ...поля как в opora_add (title/text, starts_at, ends_at, recurrence, exceptions, category, …)} | update {kind, id, ...поля} | delete {kind, id} | cancel_occurrence / modify_occurrence / restore_occurrence {id серии, date, ...поля для modify}.",
+        "Личное по умолчанию; people — назначенный человек (при неоднозначном имени эта операция вернёт error со списком вариантов, остальные выполнятся). op: add {kind, ...поля как в opora_add (title/text, starts_at, ends_at, recurrence, exceptions, category, …)} | update {kind, id, ...поля} | delete {kind, id} | cancel_occurrence / modify_occurrence / restore_occurrence {id серии, date, ...поля для modify}.",
       inputSchema: {
         ops: z
           .array(
@@ -241,7 +251,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "Что открыто",
       description:
-        "Открытые задачи и ближайшие события (с category/urgent/important/priority/plan_status), опционально по направлению. Серии здесь — одной строкой; вхождения по датам — opora_plan.",
+        "Открытые задачи и ближайшие события (с category/urgent/important/priority/plan_status, personal и people — назначенные люди), опционально по направлению. Серии здесь — одной строкой; вхождения по датам — opora_plan.",
       inputSchema: {
         direction: z.string().optional().describe("Код направления"),
         status: z.enum(["open", "done"]).optional().describe("По умолчанию open"),
@@ -366,7 +376,7 @@ export function registerTools(server: McpServer): void {
       description:
         "Частично обновить задачу/событие/документ — только переданные поля. Для события text — это заголовок; для документа text — название. " +
         "Событие-серия: правится ВСЯ серия (время, recurrence; exceptions ДОБАВЛЯЮТ отменённые даты, restore_dates возвращают); одно вхождение — opora_occurrence. " +
-        "Сдвиг события на занятое время → status conflict без изменений (allow_conflict: true — сохранить). personal — перенос в личное/семейное.",
+        "Сдвиг события на занятое время → status conflict без изменений (allow_conflict: true — сохранить). personal — перенос в личное/семейное. people — сменить назначенных ([] — снять).",
       inputSchema: {
         kind: z.enum(["task", "event", "document"]).describe("Тип сущности"),
         id: z.string().describe("id сущности"),

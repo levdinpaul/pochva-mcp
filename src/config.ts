@@ -44,6 +44,8 @@ export const CONFIG = {
     redirectAllowlist: [
       "https://claude.ai/api/mcp/auth_callback", // hosted: web / mobile / Desktop / Cowork
       "https://claude.com/api/mcp/auth_callback", // на случай смены домена
+      "https://chatgpt.com/connector_platform_oauth_redirect", // ChatGPT (RFC 9207 iss) — фиксированный
+      "https://platform.openai.com/apps-manage/oauth", // ChatGPT: проверка/отправка приложения
     ],
   },
 } as const;

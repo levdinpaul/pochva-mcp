@@ -10,7 +10,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test src/retry.test.ts",
-    "test:notes": "npm run build && node --test test/notesTools.test.mjs"
+    "test:notes": "npm run build && node --test test/notesTools.test.mjs",
+    "test:rules": "npm run build && node --test test/rulesTools.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
