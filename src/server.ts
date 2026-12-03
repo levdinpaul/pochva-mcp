@@ -28,20 +28,39 @@ function mcpAuthorized(header: string | undefined): boolean {
   return false;
 }
 
-// ── Грубый rate limit: фиксированное окно на входящий токен ──────────────────
+// ── Rate limit: фиксированное окно, два раздельных бюджета ───────────────────
 // Один пользователь, но публичный путь: защита от зациклившегося клиента и перебора.
+//
+// РАНЬШЕ был один общий счётчик 60/мин на ВСЕ POST /mcp. Но сервер stateless, и коннектор
+// Claude на каждый вызов инструмента шлёт несколько запросов (initialize,
+// notifications/initialized, tools/list, tools/call). Пакетное добавление в Опору
+// (10–15 opora_add подряд) выедало окно и ловило HTTP 429 на ровном месте.
+//
+// Теперь:
+//   - "call"    — только tools/call (реальная работа с ядром): 240/мин;
+//   - "service" — всё прочее (рукопожатие, списки, ping): 1200/мин, чтобы служебный
+//                 трафик не съедал бюджет добавлений.
+// Ядро дополнительно держит свой лимит на инструмент (apiroute.ts) — второй рубеж.
 const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 60;
+const LIMITS = { call: 240, service: 1200 } as const;
+type Bucket = keyof typeof LIMITS;
 const hits = new Map<string, { n: number; reset: number }>();
-function rateLimited(key: string): boolean {
+function rateLimited(key: string, bucket: Bucket): { limited: boolean; retryAfterSec: number } {
   const now = Date.now();
-  const cur = hits.get(key);
+  const k = `${key}:${bucket}`;
+  const cur = hits.get(k);
   if (!cur || now > cur.reset) {
-    hits.set(key, { n: 1, reset: now + WINDOW_MS });
-    return false;
+    hits.set(k, { n: 1, reset: now + WINDOW_MS });
+    return { limited: false, retryAfterSec: 0 };
   }
   cur.n += 1;
-  return cur.n > MAX_PER_WINDOW;
+  return { limited: cur.n > LIMITS[bucket], retryAfterSec: Math.max(1, Math.ceil((cur.reset - now) / 1000)) };
+}
+
+/** tools/call (в т.ч. внутри JSON-RPC batch) → бюджет "call", остальное → "service". */
+function bucketOf(body: unknown): Bucket {
+  const msgs = Array.isArray(body) ? body : [body];
+  return msgs.some((m) => (m as { method?: unknown } | null)?.method === "tools/call") ? "call" : "service";
 }
 
 // ── Аудит: факт вызова, не тело (ПДн в лог не пишем) ─────────────────────────
@@ -59,9 +78,12 @@ app.post("/mcp", async (req: Request, res: Response) => {
     res.status(401).json({ error: "unauthorized" });
     return;
   }
-  if (rateLimited("owner")) {
-    audit("mcp.rate_limited");
-    res.status(429).json({ error: "rate_limited" });
+  const bucket = bucketOf(req.body);
+  const rl = rateLimited("owner", bucket);
+  if (rl.limited) {
+    audit("mcp.rate_limited", { bucket });
+    res.set("Retry-After", String(rl.retryAfterSec));
+    res.status(429).json({ error: "rate_limited", retry_after_sec: rl.retryAfterSec });
     return;
   }
 
