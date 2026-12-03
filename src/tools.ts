@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { core, query } from "./coreClient.js";
+import { registerNotesTools } from "./notesTools.js";
 
 /** Единый формат ответа tool: текстовый блок с JSON от ядра. */
 function ok(data: unknown) {
@@ -583,4 +584,6 @@ export function registerTools(server: McpServer): void {
     },
     async (args) => ok(await core.post("/api/budget/limit", args)),
   );
+
+  registerNotesTools(server); // «Заметки» (prompt-9901) — src/notesTools.ts
 }
