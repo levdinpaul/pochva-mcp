@@ -66,7 +66,7 @@ export async function fetchAsBase64(raw: string, f: Fetch = fetch, max = NOTE_FI
   return { data_base64: Buffer.concat(chunks).toString("base64"), filename: name };
 }
 
-export function registerNotesTools(server: McpServer, client: Client = core, f: Fetch = fetch): void {
+export function registerNotesTools(server: Pick<McpServer, "registerTool">, client: Client = core, f: Fetch = fetch): void {
   server.registerTool(
     "opora_note_add",
     {

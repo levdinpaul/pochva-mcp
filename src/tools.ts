@@ -73,13 +73,64 @@ function parseMoneyText(text: string): { kind: "income" | "expense"; amount: num
   return { kind: income ? "income" : "expense", amount, category };
 }
 
+export type ToolServer = Pick<McpServer, "registerTool">;
+type Client = Pick<typeof core, "get" | "post" | "patch" | "del">;
+/** Контекст регистрации: клиент ядра запроса + включить ли annotations (gateway). */
+export interface ToolCtx {
+  client: Client;
+  withMeta?: boolean;
+}
+
+/** Группы scope каталога Vestora для инструментов Опоры (§1.5 дизайна). Пустой массив — без scope. */
+const READ = ["opora:read"];
+const WRITE = ["opora:write"];
+const DELETE = ["opora:delete"];
+const READ_TOOLS = [
+  "opora_plan", "opora_list", "opora_digest", "opora_doc_expiring", "opora_checklist_list", "opora_day",
+  "opora_entry_search", "opora_stats", "opora_money_stats", "opora_practice_stats", "opora_people",
+  "opora_get_preferences", "opora_note_list", "opora_note_get", "opora_note_search",
+];
+const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty"];
+/** Необратимые: destructiveHint + step-up в шлюзе. */
+export const STEP_UP_LOCAL_TOOLS: ReadonlySet<string> = new Set(["opora_note_purge", "opora_note_trash_empty"]);
+const IRREVERSIBLE = STEP_UP_LOCAL_TOOLS;
+
+export interface ToolMeta {
+  scopes: string[];
+  readOnly: boolean;
+  destructive: boolean;
+}
+
+/** Метаданные инструмента по имени: scope, readOnlyHint, destructiveHint. */
+export function toolMeta(name: string): ToolMeta {
+  if (name === "opora_get_instructions") return { scopes: [], readOnly: true, destructive: false };
+  if (READ_TOOLS.includes(name)) return { scopes: READ, readOnly: true, destructive: false };
+  if (DELETE_TOOLS.includes(name)) return { scopes: DELETE, readOnly: false, destructive: IRREVERSIBLE.has(name) };
+  return { scopes: WRITE, readOnly: false, destructive: false };
+}
+
+/** Обёртка registerTool: дописывает annotations; scope хранится в toolMeta() и читается шлюзом. */
+function withMeta(server: ToolServer): ToolServer {
+  return {
+    registerTool: ((name: string, config: Record<string, unknown>, cb: never) => {
+      const m = toolMeta(name);
+      const annotations = { readOnlyHint: m.readOnly, destructiveHint: m.destructive, ...(config.annotations as object | undefined) };
+      return (server.registerTool as (n: string, c: unknown, f: unknown) => unknown)(name, { ...config, annotations }, cb);
+    }) as ToolServer["registerTool"],
+  };
+}
+
 /**
  * Набор tools = тонкие обёртки над эндпоинтами opora-core (см. контракт в README).
  * Никакой бизнес-логики здесь: распарсить аргументы, вызвать ядро, вернуть ответ.
  * Контракт эндпоинтов финализируется в Фазе 1 (M3) — при расхождении правим здесь и в ядре синхронно.
  */
-export function registerTools(server: McpServer): void {
-  registerRulesTools(server);
+export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: core }): void {
+  // Внутри функции `core` — клиент ЭТОГО запроса (в gateway — с токеном пользователя), а не синглтон.
+  const core = ctx.client;
+  // Аннотации/scope добавляем только в gateway-режиме; legacy отдаёт tools/list как раньше.
+  const server = ctx.withMeta ? withMeta(rawServer) : rawServer;
+  registerRulesTools(server, core);
 
   server.registerTool(
     "opora_ingest",
@@ -595,5 +646,5 @@ export function registerTools(server: McpServer): void {
     async (args) => ok(await core.post("/api/budget/limit", args)),
   );
 
-  registerNotesTools(server); // «Заметки» (prompt-9901) — src/notesTools.ts
+  registerNotesTools(server, core); // «Заметки» (prompt-9901) — src/notesTools.ts
 }
