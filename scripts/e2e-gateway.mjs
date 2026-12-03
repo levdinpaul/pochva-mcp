@@ -79,6 +79,30 @@ const authUrl = new URL(meta.authorization_endpoint);
 Object.entries({ response_type: "code", client_id: client.client_id, redirect_uri: REDIRECT, scope: SCOPE, resource: MCP_URL, code_challenge: challenge, code_challenge_method: "S256", state: randomBytes(8).toString("hex") })
   .forEach(([k, v]) => authUrl.searchParams.set(k, v));
 let code = process.env.E2E_AUTH_CODE;
+// prompt-9105: автоматический режим — E2E_SESSION_COOKIE="opora_session=<токен тест-пользователя>" (готовит ~/vestora-mcp-enable.sh).
+// authorize → (экран согласия) POST /api/id/apps/consent → authorize → code из редиректа. Токен в вывод не попадает.
+if (!code && process.env.E2E_SESSION_COOKIE) {
+  const cookie = process.env.E2E_SESSION_COOKIE;
+  const origin = new URL(authUrl).origin;
+  const hop = async (u) => fetch(u, { redirect: "manual", headers: { cookie } });
+  let r = await hop(authUrl);
+  let loc = r.headers.get("location") ?? "";
+  if (loc.includes("/konto/consent")) {
+    const next = new URL(loc, origin).searchParams.get("next");
+    const cr = await fetch(`${origin}/api/id/apps/consent`, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ client_id: client.client_id, next, scopes: SCOPE.split(" ").filter((x) => x !== "offline_access") }),
+    });
+    const cj = await j(cr);
+    check("согласие тест-пользователя (POST /api/id/apps/consent)", cr.status === 200 && cj.ok === true, `HTTP ${cr.status}`);
+    r = await hop(new URL(cj.next ?? next, origin));
+    loc = r.headers.get("location") ?? "";
+  }
+  code = loc ? new URL(loc, origin).searchParams.get("code") ?? undefined : undefined;
+  check("authorize выдал code (авто-режим)", Boolean(code), loc ? new URL(loc, origin).pathname : `HTTP ${r.status}`);
+  if (!code) process.exit(1);
+}
 if (!code) {
   console.log(`\nОткройте в браузере (тестовый пользователь), дайте согласие:\n${authUrl}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
