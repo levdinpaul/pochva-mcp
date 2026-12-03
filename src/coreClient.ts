@@ -1,4 +1,5 @@
 import { CONFIG } from "./config.js";
+import { fetchWithRetry } from "./retry.js";
 
 /**
  * Единственный путь MCP к данным — HTTP к opora-core. В БД напрямую НЕ ходим:
@@ -7,15 +8,18 @@ import { CONFIG } from "./config.js";
 async function call(method: string, path: string, body?: unknown): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(`${CONFIG.coreBaseUrl}${path}`, {
-      method,
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${CONFIG.coreToken}`,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
+    // 429/503 — до 4 попыток с Retry-After и экспонентой + джиттер (см. retry.ts).
+    res = await fetchWithRetry(() =>
+      fetch(`${CONFIG.coreBaseUrl}${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${CONFIG.coreToken}`,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      }),
+    );
   } catch (e) {
     throw new Error(`opora-core недоступен (${method} ${path}): ${(e as Error).message}`);
   }

@@ -7,6 +7,49 @@ function ok(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
 
+// ── общие поля планирования (prompt-9916) ─────────────────────────────────────
+const CATEGORY = z
+  .enum(["language_education", "work", "health", "family", "finance", "growth", "documents", "home"])
+  .describe(
+    "Категория (независима от направления). Если direction не задан, он выводится: language_education→lang, documents→doc, finance→money, family→kids, home→home, work/health/growth→self",
+  );
+const PLAN_FIELDS = {
+  category: CATEGORY.optional(),
+  urgent: z.boolean().optional().describe("Срочно (независимо от важности и приоритета)"),
+  important: z.boolean().optional().describe("Важно (независимо от срочности)"),
+  priority: z.enum(["critical", "high", "normal", "low"]).optional().describe("Приоритет; по умолчанию normal"),
+  personal: z
+    .boolean()
+    .optional()
+    .describe("true — в ЛИЧНОЕ пространство (видно только мне); false — в семейное. Не задано — как раньше (умолчание пространства)"),
+};
+const RECURRENCE = z
+  .object({
+    freq: z.enum(["daily", "weekly", "monthly"]),
+    interval: z.number().int().min(1).max(999).optional().describe("Каждые N дней/недель/месяцев"),
+    by_weekday: z.array(z.enum(["MO", "TU", "WE", "TH", "FR", "SA", "SU"])).optional().describe("Только weekly: дни недели"),
+    until: z.string().optional().describe("Последняя дата серии YYYY-MM-DD включительно"),
+    count: z.number().int().min(1).max(9999).optional().describe("Число вхождений (вместо until)"),
+  })
+  .describe("Повторение события. Время вхождений — по Europe/Berlin, 09:00 остаётся 09:00 и после перевода часов");
+const EXCEPTIONS = z
+  .array(
+    z.union([
+      z.string().describe("YYYY-MM-DD или диапазон YYYY-MM-DD..YYYY-MM-DD"),
+      z.object({ date: z.string().optional(), from: z.string().optional(), to: z.string().optional(), reason: z.string().optional() }),
+    ]),
+  )
+  .describe("Исключения серии: даты и диапазоны (каникулы, отпуск, праздники). Добавляются к уже отменённым, ничего не восстанавливают");
+const ALLOW_CONFLICT = z
+  .boolean()
+  .optional()
+  .describe("Событие пересекается с другими (вкл. вхождения серий) → по умолчанию НЕ сохраняется, в ответе conflicts. true — сохранить всё равно. Ничего не отменяется автоматически");
+const IDEMPOTENCY_KEY = z
+  .string()
+  .max(200)
+  .optional()
+  .describe("Ключ идемпотентности: повтор с тем же ключом вернёт существующую запись (status: exists), а не создаст дубль. Без ключа дубль ловится по естественному ключу (событие: заголовок+начало; задача: текст+срок)");
+
 /**
  * Грубый разбор фразы надиктовки денег: сумма (€), тип (доход/расход), категория (после «на»/«за»).
  * Это шейпинг аргумента в структуру /api/money (как switch в opora_add), а не логика ядра —
@@ -44,7 +87,9 @@ export function registerTools(server: McpServer): void {
     "opora_add",
     {
       title: "Добавить явно",
-      description: "Явно создать сущность, когда тип уже известен и парсер не нужен.",
+      description:
+        "Явно создать сущность, когда тип уже известен. КАЛЕНДАРЬ vs ДНЕВНИК: всё, что назначено на время/день и должно случиться (термин, приём врача, урок, встреча, серия занятий) → type=event; поездки, факты и заметки о прошедшем дне → opora_entry_add (дневник), НЕ event. Дело без времени → task. " +
+        "Ответ: status created | exists (повтор, дубль не создан) | conflict (событие пересекается — не создано, см. conflicts). Много записей сразу → opora_batch.",
       inputSchema: {
         type: z.enum(["task", "document", "event", "entry"]).describe("Тип сущности"),
         text: z.string().optional().describe("Текст задачи/записи, заголовок события или название документа"),
@@ -52,13 +97,29 @@ export function registerTools(server: McpServer): void {
         date: z.string().optional().describe("Дата YYYY-MM-DD: задача to due, документ to expires_on, запись to on_date, событие без времени to день"),
         size: z.enum(["big", "small"]).optional().describe("Размер задачи"),
         starts_at: z.string().optional().describe("Событие: начало «YYYY-MM-DD HH:MM» (Europe/Berlin) или ISO"),
-        ends_at: z.string().optional().describe("Событие: конец"),
+        ends_at: z.string().optional().describe("Событие: конец «YYYY-MM-DD HH:MM» (Europe/Berlin) или ISO"),
         location: z.string().optional().describe("Событие: место"),
-        all_day: z.boolean().optional().describe("Событие на весь день"),
+        all_day: z.boolean().optional().describe("Событие на весь день (с другими не конфликтует)"),
+        at_time: z.string().optional().describe("Задача: время суток ЧЧ:ММ (вместе с date)"),
+        ...PLAN_FIELDS,
+        status: z.enum(["planned", "in_progress", "done", "cancelled", "rescheduled"]).optional().describe("Статус задачи/события"),
+        recurrence: RECURRENCE.optional(),
+        exceptions: EXCEPTIONS.optional(),
+        allow_conflict: ALLOW_CONFLICT,
+        idempotency_key: IDEMPOTENCY_KEY,
       },
     },
     async (a) => {
       let body: Record<string, unknown>;
+      const plan = {
+        category: a.category,
+        urgent: a.urgent,
+        important: a.important,
+        priority: a.priority,
+        status: a.status,
+        personal: a.personal,
+        idempotency_key: a.idempotency_key,
+      };
       switch (a.type) {
         case "event": {
           body = {
@@ -69,6 +130,10 @@ export function registerTools(server: McpServer): void {
             location: a.location,
             direction: a.direction,
             all_day: a.all_day ?? (!a.starts_at && !!a.date),
+            recurrence: a.recurrence,
+            exceptions: a.exceptions,
+            allow_conflict: a.allow_conflict,
+            ...plan,
           };
           break;
         }
@@ -79,17 +144,103 @@ export function registerTools(server: McpServer): void {
           body = { type: "entry", text: a.text, on_date: a.date };
           break;
         default:
-          body = { type: "task", text: a.text, direction: a.direction, size: a.size, due: a.date };
+          body = { type: "task", text: a.text, direction: a.direction, size: a.size, due: a.date, at_time: a.at_time, ...plan };
       }
       return ok(await core.post("/api/items", body));
     },
   );
 
   server.registerTool(
+    "opora_batch",
+    {
+      title: "Пакет операций",
+      description:
+        "До 200 операций за ОДИН вызов (план на неделю/семестр, импорт расписания) — вместо десятков opora_add. Каждая операция в своей транзакционной точке: ошибка/конфликт одной не трогает остальные; ответ results[] — статус по каждой (created/exists/updated/deleted/already_deleted/cancelled/restored/conflict/not_found/error) + summary. " +
+        "Повтор того же пакета дублей не создаёт (batch_key или idempotency_key у операции, иначе естественный ключ). " +
+        "op: add {kind, ...поля как в opora_add (title/text, starts_at, ends_at, recurrence, exceptions, category, …)} | update {kind, id, ...поля} | delete {kind, id} | cancel_occurrence / modify_occurrence / restore_occurrence {id серии, date, ...поля для modify}.",
+      inputSchema: {
+        ops: z
+          .array(
+            z
+              .object({
+                op: z.enum(["add", "update", "delete", "cancel_occurrence", "modify_occurrence", "restore_occurrence"]),
+                kind: z.enum(["task", "event"]).optional().describe("Для *_occurrence не нужен"),
+                id: z.string().optional(),
+                date: z.string().optional().describe("Для *_occurrence: местная дата вхождения YYYY-MM-DD"),
+                title: z.string().optional().describe("Заголовок события"),
+                text: z.string().optional().describe("Текст задачи (или заголовок события)"),
+                direction: z.string().optional(),
+                size: z.enum(["big", "small"]).optional(),
+                due: z.string().optional().describe("Срок задачи YYYY-MM-DD"),
+                at_time: z.string().optional(),
+                starts_at: z.string().optional(),
+                ends_at: z.string().optional(),
+                location: z.string().optional(),
+                all_day: z.boolean().optional(),
+                ...PLAN_FIELDS,
+                status: z.enum(["planned", "in_progress", "done", "cancelled", "rescheduled"]).optional(),
+                recurrence: RECURRENCE.optional(),
+                exceptions: EXCEPTIONS.optional(),
+                restore_dates: z.array(z.string()).optional(),
+                allow_conflict: z.boolean().optional(),
+                idempotency_key: z.string().max(200).optional(),
+              })
+              .passthrough(),
+          )
+          .min(1)
+          .max(200),
+        batch_key: z
+          .string()
+          .max(150)
+          .optional()
+          .describe("Ключ пакета: add без своего idempotency_key получает ключ «batch_key:номер». Повторите тот же пакет с тем же ключом после сбоя — дублей не будет"),
+      },
+    },
+    async (args) => ok(await core.post("/api/batch", args)),
+  );
+
+  server.registerTool(
+    "opora_occurrence",
+    {
+      title: "Вхождение серии",
+      description:
+        "Одно вхождение повторяющегося события. cancel — отменить (повторная отправка серии его НЕ восстановит), modify — перенести/изменить только эту дату (starts_at/ends_at/title/location…), restore — вернуть отменённое. Правка всей серии — opora_update(kind=event, id серии).",
+      inputSchema: {
+        id: z.string().describe("id серии (события с recurrence)"),
+        date: z.string().describe("Местная дата вхождения YYYY-MM-DD"),
+        action: z.enum(["cancel", "modify", "restore"]),
+        title: z.string().optional(),
+        starts_at: z.string().optional().describe("Новое начало «YYYY-MM-DD HH:MM» (Europe/Berlin)"),
+        ends_at: z.string().optional(),
+        location: z.string().optional(),
+        priority: z.enum(["critical", "high", "normal", "low"]).optional(),
+        status: z.enum(["planned", "in_progress", "done", "cancelled", "rescheduled"]).optional(),
+        allow_conflict: ALLOW_CONFLICT,
+      },
+    },
+    async ({ id, ...rest }) => ok(await core.post(`/api/events/${encodeURIComponent(id)}/occurrence`, rest)),
+  );
+
+  server.registerTool(
+    "opora_plan",
+    {
+      title: "План на период",
+      description:
+        "Всё запланированное на диапазон дат (до 400 дней): события с РАСКРЫТЫМИ вхождениями серий (отменённые даты исключены, изменённые — на новом времени), задачи со сроком, записи дневника (поездки, факты). Время — Europe/Berlin. Для планирования и поиска свободного времени; один день — from=to.",
+      inputSchema: {
+        from: z.string().describe("Начало YYYY-MM-DD"),
+        to: z.string().optional().describe("Конец YYYY-MM-DD включительно (по умолчанию = from)"),
+      },
+    },
+    async (args) => ok(await core.get(`/api/plan${query(args)}`)),
+  );
+
+  server.registerTool(
     "opora_list",
     {
       title: "Что открыто",
-      description: "Открытые задачи и ближайшие события, опционально по направлению.",
+      description:
+        "Открытые задачи и ближайшие события (с category/urgent/important/priority/plan_status), опционально по направлению. Серии здесь — одной строкой; вхождения по датам — opora_plan.",
       inputSchema: {
         direction: z.string().optional().describe("Код направления"),
         status: z.enum(["open", "done"]).optional().describe("По умолчанию open"),
@@ -212,7 +363,9 @@ export function registerTools(server: McpServer): void {
     {
       title: "Изменить",
       description:
-        "Частично обновить задачу/событие/документ — только переданные поля. Для события text — это заголовок; для документа text — название.",
+        "Частично обновить задачу/событие/документ — только переданные поля. Для события text — это заголовок; для документа text — название. " +
+        "Событие-серия: правится ВСЯ серия (время, recurrence; exceptions ДОБАВЛЯЮТ отменённые даты, restore_dates возвращают); одно вхождение — opora_occurrence. " +
+        "Сдвиг события на занятое время → status conflict без изменений (allow_conflict: true — сохранить). personal — перенос в личное/семейное.",
       inputSchema: {
         kind: z.enum(["task", "event", "document"]).describe("Тип сущности"),
         id: z.string().describe("id сущности"),
@@ -220,9 +373,20 @@ export function registerTools(server: McpServer): void {
         direction: z.string().optional().describe("Код направления"),
         size: z.enum(["big", "small"]).optional().describe("Размер задачи"),
         due: z.string().optional().describe("Срок задачи YYYY-MM-DD (пусто — снять)"),
-        starts_at: z.string().optional().describe("Начало события «YYYY-MM-DD HH:MM»"),
+        at_time: z.string().optional().describe("Время задачи ЧЧ:ММ (пусто — снять)"),
+        starts_at: z.string().optional().describe("Начало события «YYYY-MM-DD HH:MM» (Europe/Berlin)"),
+        ends_at: z.string().optional().describe("Конец события «YYYY-MM-DD HH:MM» (пусто — снять)"),
+        location: z.string().optional().describe("Место события"),
         all_day: z.boolean().optional().describe("Событие на весь день"),
-        status: z.string().optional().describe("Статус документа (valid/in_progress/expired/replaced)"),
+        ...PLAN_FIELDS,
+        status: z
+          .string()
+          .optional()
+          .describe("Задача/событие: planned|in_progress|done|cancelled|rescheduled. Документ: valid|in_progress|expired|replaced"),
+        recurrence: RECURRENCE.nullable().optional().describe("Событие: новое правило серии; null — сделать разовым"),
+        exceptions: EXCEPTIONS.optional(),
+        restore_dates: z.array(z.string()).optional().describe("Событие-серия: вернуть отменённые даты YYYY-MM-DD"),
+        allow_conflict: ALLOW_CONFLICT,
         note: z.string().optional().describe("Заметка документа"),
         expires_on: z.string().optional().describe("Срок действия документа YYYY-MM-DD"),
       },
@@ -236,7 +400,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "Удалить (мягко)",
       description:
-        "Мягко удалить задачу/событие/документ/чек-лист (deleted_at). Не стирается физически — можно восстановить.",
+        "Мягко удалить задачу/событие/документ/чек-лист (deleted_at). Не стирается физически — можно восстановить. Событие-серия удаляется целиком; одно вхождение — opora_occurrence(action=cancel). Повтор удаления задачи/события — already_deleted, не ошибка.",
       inputSchema: {
         kind: z.enum(["task", "event", "document", "checklist"]).describe("Тип сущности"),
         id: z.string().describe("id сущности"),
@@ -266,7 +430,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "Записать в дневник",
       description:
-        "Добавить заметку в дневник КАК ЕСТЬ, текстом, без парсинга на задачи/события (это НЕ ingest). В один день можно много записей. on_date по умолчанию — сегодня.",
+        "Добавить заметку в дневник КАК ЕСТЬ, текстом, без парсинга на задачи/события (это НЕ ingest). ДНЕВНИК — для фактов дня: поездки, что произошло, наблюдения. Назначенное на время (термин, урок, приём) — НЕ сюда, а opora_add type=event. В один день можно много записей. on_date по умолчанию — сегодня.",
       inputSchema: {
         text: z.string().min(1).describe("Текст заметки"),
         on_date: z.string().optional().describe("Дата записи YYYY-MM-DD (по умолчанию сегодня)"),
@@ -280,7 +444,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "День",
       description:
-        "Собранный слой дня: что произошло (закрытые задачи, события, добавленные документы) + мои записи за эту дату.",
+        "Собранный слой дня (оглядка назад): что произошло (закрытые задачи, события, добавленные документы) + мои записи за эту дату. Для ПЛАНИРОВАНИЯ (что назначено, вхождения серий, свободное время, диапазон дат) — opora_plan.",
       inputSchema: {
         date: z.string().optional().describe("Дата YYYY-MM-DD (по умолчанию сегодня)"),
       },
@@ -292,7 +456,7 @@ export function registerTools(server: McpServer): void {
     "opora_entry_search",
     {
       title: "Поиск по записям",
-      description: "Найти записи дневника по слову или фразе.",
+      description: "Найти записи дневника по слову или фразе (поездки, факты дня). Календарь по датам — opora_plan.",
       inputSchema: { query: z.string().min(1).describe("Что искать") },
     },
     async ({ query: q }) => ok(await core.get(`/api/entries${query({ q })}`)),
