@@ -24,11 +24,12 @@ function setup(fetchImpl) {
   return { tools, calls, call };
 }
 
-test("регистрируются все 9 инструментов с русскими описаниями", () => {
+test("регистрируются все 11 инструментов с русскими описаниями", () => {
   const { tools } = setup();
   assert.deepEqual([...tools.keys()].sort(), [
     "opora_note_add", "opora_note_attach", "opora_note_delete", "opora_note_get", "opora_note_list",
-    "opora_note_restore", "opora_note_search", "opora_note_to_task", "opora_note_update",
+    "opora_note_purge", "opora_note_restore", "opora_note_search", "opora_note_to_task", "opora_note_trash_empty",
+    "opora_note_update",
   ]);
   for (const [, t] of tools) assert.match(t.def.description, /[а-яё]{4,}/i);
 });
@@ -93,4 +94,23 @@ test("attach url: SSRF и размер", async () => {
   await assert.rejects(fetchAsBase64("https://example.com/big.png", stream, 1024), /больше/);
   const e404 = async () => new Response("no", { status: 404 });
   await assert.rejects(fetchAsBase64("https://example.com/x.png", e404), /404/);
+});
+
+test("purge / trash_empty (prompt-9826): маршруты, тела, схемы; confirm только true", async () => {
+  const { calls, call, tools } = setup();
+  await call("opora_note_purge", { id: ID });
+  await call("opora_note_trash_empty", { confirm: true });
+  assert.deepEqual(calls, [
+    { m: "DELETE", path: `/api/notes/${ID}?purge=1`, body: undefined },
+    { m: "POST", path: "/api/notes/trash/empty", body: { confirm: true } },
+  ]);
+  await assert.rejects(call("opora_note_purge", { id: "../x" }));
+  await assert.rejects(call("opora_note_trash_empty", {}));
+  await assert.rejects(call("opora_note_trash_empty", { confirm: false }));
+  await assert.rejects(call("opora_note_trash_empty", { confirm: "true" }));
+  assert.equal(calls.length, 2, "при отказе схемы запросов к ядру нет");
+  for (const n of ["opora_note_purge", "opora_note_trash_empty"]) assert.match(tools.get(n).def.description, /НЕОБРАТИМО/);
+  // opora_note_delete по-прежнему только в корзину (без purge)
+  await call("opora_note_delete", { id: ID });
+  assert.equal(calls.at(-1).path, `/api/notes/${ID}`);
 });

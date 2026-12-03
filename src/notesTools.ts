@@ -146,6 +146,33 @@ export function registerNotesTools(server: McpServer, client: Client = core, f: 
   );
 
   server.registerTool(
+    "opora_note_purge",
+    {
+      title: "Удалить заметку навсегда",
+      description:
+        "НЕОБРАТИМО удалить заметку вместе со всеми её вложениями. Работает ТОЛЬКО для заметки, уже лежащей в корзине " +
+        "(сначала opora_note_delete; id — из opora_note_list с trash=true). Связанные задачи остаются (без связи с заметкой). " +
+        "Успех: {id, purged:true, files_deleted}. Сбой хранилища: ошибка 502 с {purged:false, files_deleted, files_left} — заметка " +
+        "остаётся в корзине, повторите вызов. Чужая или уже удалённая заметка → not_found.",
+      inputSchema: { id: ID },
+    },
+    async ({ id }) => ok(await client.del(`/api/notes/${enc(id)}?purge=1`)),
+  );
+
+  server.registerTool(
+    "opora_note_trash_empty",
+    {
+      title: "Очистить корзину заметок",
+      description:
+        "НЕОБРАТИМО удалить ВСЕ заметки из корзины вместе с вложениями. Активные заметки не затрагиваются. " +
+        "Вызывать только по явной просьбе пользователя очистить корзину; confirm обязан быть true. " +
+        "Ответ: {purged:N, failed:[{id,error}]} — заметки из failed остались в корзине, вызов можно повторить.",
+      inputSchema: { confirm: z.literal(true).describe("Подтверждение необратимого действия: только true") },
+    },
+    async ({ confirm }) => ok(await client.post("/api/notes/trash/empty", { confirm })),
+  );
+
+  server.registerTool(
     "opora_note_restore",
     {
       title: "Восстановить заметку",
