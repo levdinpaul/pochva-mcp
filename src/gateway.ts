@@ -19,6 +19,7 @@ import {
 } from "./downstream.js";
 import { type AppName, type Principal, scopesOf } from "./resource.js";
 import { STEP_UP_LOCAL_TOOLS, registerTools, toolMeta } from "./tools.js";
+import { goalSourcesFromScopes } from "./goalsTools.js";
 
 /**
  * Gateway-режим: MCP-сервер на запрос пользователя. Локальные инструменты Опоры (opora_*) вызывают API ядра
@@ -102,14 +103,14 @@ interface Collected {
 }
 
 /** Собрать локальные инструменты Опоры (с клиентом ядра на токене пользователя). */
-function collectLocal(client: ReturnType<typeof createCoreClient>): Map<string, Collected> {
+function collectLocal(p: Principal, client: ReturnType<typeof createCoreClient>): Map<string, Collected> {
   const reg = new Map<string, Collected>();
   const collector = {
     registerTool: ((name: string, config: Collected["config"], handler: Collected["handler"]) => {
       reg.set(name, { name, config, handler });
     }) as never,
   };
-  registerTools(collector, { client, withMeta: true });
+  registerTools(collector, { client, withMeta: true, goalSources: goalSourcesFromScopes(p.scopes) });
   return reg;
 }
 
@@ -166,7 +167,7 @@ async function createConfirmation(p: Principal, tool: string, hash: string, args
 
 export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typeof fetch = fetch): Server {
   const server = new Server({ name: "vestora-mcp", version: "0.2.0" }, { capabilities: { tools: {} }, instructions: GATEWAY_INSTRUCTIONS });
-  const local = collectLocal(localCore(p, deps));
+  const local = collectLocal(p, localCore(p, deps));
 
   const downstreamTools = async (app: DownstreamApp): Promise<ToolDef[]> => {
     const scopes = scopesOf(p, app);
@@ -243,7 +244,7 @@ async function callLocal(p: Principal, deps: GatewayDeps, local: Map<string, Col
   if ("stop" in gate) return gate.stop;
   // Другой набор клиентов ядра: с step-up-токеном (одноразовое подтверждение гасится при обмене).
   const reg = new Map<string, Collected>();
-  registerTools({ registerTool: ((n: string, c: Collected["config"], h: Collected["handler"]) => void reg.set(n, { name: n, config: c, handler: h })) as never }, { client: localCore(p, deps, gate.cnf), withMeta: true });
+  registerTools({ registerTool: ((n: string, c: Collected["config"], h: Collected["handler"]) => void reg.set(n, { name: n, config: c, handler: h })) as never }, { client: localCore(p, deps, gate.cnf), withMeta: true, goalSources: goalSourcesFromScopes(p.scopes) });
   return reg.get(name)!.handler(handlerArgs, {});
 }
 

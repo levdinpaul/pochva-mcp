@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { core, query } from "./coreClient.js";
 import { registerNotesTools } from "./notesTools.js";
 import { registerRulesTools } from "./rulesTools.js";
+import { type GoalSources, registerGoalsTools } from "./goalsTools.js";
 
 /** Единый формат ответа tool: текстовый блок с JSON от ядра. */
 function ok(data: unknown) {
@@ -79,6 +80,8 @@ type Client = Pick<typeof core, "get" | "post" | "patch" | "del">;
 export interface ToolCtx {
   client: Client;
   withMeta?: boolean;
+  /** Vestora Goals: какие приложения включать в обзор целей (по скоупам подключения; задаёт шлюз). */
+  goalSources?: GoalSources;
 }
 
 /** Группы scope каталога Vestora для инструментов Опоры (§1.5 дизайна). Пустой массив — без scope. */
@@ -89,10 +92,11 @@ const READ_TOOLS = [
   "opora_plan", "opora_list", "opora_digest", "opora_doc_expiring", "opora_checklist_list", "opora_day",
   "opora_entry_search", "opora_stats", "opora_money_stats", "opora_practice_stats", "opora_people",
   "opora_get_preferences", "opora_note_list", "opora_note_get", "opora_note_search",
+  "opora_goal_list", "opora_goal_get", "opora_goal_review", "opora_time_list", "opora_task_due_history",
 ];
-const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty"];
+const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"];
 /** Необратимые: destructiveHint + step-up в шлюзе. */
-export const STEP_UP_LOCAL_TOOLS: ReadonlySet<string> = new Set(["opora_note_purge", "opora_note_trash_empty"]);
+export const STEP_UP_LOCAL_TOOLS: ReadonlySet<string> = new Set(["opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"]);
 const IRREVERSIBLE = STEP_UP_LOCAL_TOOLS;
 
 export interface ToolMeta {
@@ -647,4 +651,5 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
   );
 
   registerNotesTools(server, core); // «Заметки» (prompt-9901) — src/notesTools.ts
+  registerGoalsTools(server, core, ctx.goalSources); // Vestora Goals — src/goalsTools.ts
 }

@@ -7,6 +7,7 @@
 - MCP-tools (opora_*/pochva_*) -> `src/tools.ts` (описания tools -> вызовы REST ядра)
 - Правила MCP (prompt-9090): единый источник инструкции -> `src/instructions.ts` (initialize.instructions + `opora_get_instructions`); инструменты people/prefs -> `src/rulesTools.ts`; OAuth для ChatGPT (DCR `/register`, iss, allowlist) -> `src/oauth.ts`, `src/config.ts`; тесты `npm run test:rules`
 - Gateway (prompt-9103, `MCP_MODE=gateway`): HTTP-вход -> `src/server.ts` (`startGateway`); resource server/PRM/401 -> `src/resource.ts`; RS256+JWKS -> `src/jwt.ts`; token exchange, operation_hash -> `src/exchange.ts`; прокси FitHilf/Lingua -> `src/downstream.ts`; сборка MCP-сервера, scope-фильтр, step-up, ошибки -> `src/gateway.ts`; тесты `npm run test:gateway`, e2e `scripts/e2e-gateway.mjs`
+- Vestora Goals (цели, этапы, время, переносы, обзор) -> `src/goalsTools.ts` (opora_goal_*, opora_time_*, opora_task_due_history; обзор берёт FitHilf/Lingua только по скоупам подключения — `goalSourcesFromScopes`); тесты `npm run test:goals`
 - Клиент к ядру pochva-core -> `src/coreClient.ts` (сервисный Bearer, HTTP к `/api/*`)
 - Auth входа (Bearer владельца) -> `src/auth.ts`
 - OAuth для Claude-коннектора -> `src/oauth.ts`, `src/jwt.ts`

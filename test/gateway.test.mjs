@@ -152,7 +152,7 @@ const stack = http.createServer(async (req, res) => {
     const c = verifyGw(req, "opora");
     if (!c) return send(res, 401, { error: "unauthorized" });
     if (st.unlinked.has(c.sub) && url.pathname === "/api/people") return send(res, 403, { error: "product_not_enabled" });
-    return send(res, 200, { sub: c.sub, scope: c.scope, path: url.pathname, method: req.method });
+    return send(res, 200, { sub: c.sub, scope: c.scope, path: url.pathname, search: url.search, method: req.method });
   }
   send(res, 404, { error: "not_found" });
 });
@@ -383,6 +383,40 @@ test("step-up Опоры: opora_note_trash_empty проходит только �
   assert.equal(st.exchanges.at(-1).cnf, true);
   // хеш в подтверждении = контракт sha256(gid|sub|tool|canonical(args))
   assert.equal(st.confirmations.get(cr.confirmation_id).hash, opHash("g-s2", "user-S2", "opora_note_trash_empty", { confirm: true }));
+});
+
+// ── Vestora Goals ──────────────────────────────────────────────────────────────────────────────
+test("Goals: tools/list по scope; review включает FitHilf/Lingua только при их скоупе", async () => {
+  reset();
+  const ro = await list(at({ scope: "opora:read" }));
+  assert.ok(ro.includes("opora_goal_list") && ro.includes("opora_goal_review") && ro.includes("opora_task_due_history"));
+  assert.ok(!ro.includes("opora_goal_save") && !ro.includes("opora_time_add") && !ro.includes("opora_goal_delete"));
+  const only = textOf(await call(at({ sub: "user-G1", scope: "opora:read" }), "opora_goal_review", { period: "month" }));
+  assert.equal(only.path, "/api/goals/review");
+  assert.equal(only.search, "?period=month");
+  const fit = textOf(await call(at({ sub: "user-G2", scope: "opora:read fit:workouts:read" }), "opora_goal_review", {}));
+  assert.equal(fit.search, "?period=week&sources=fit");
+  const both = textOf(await call(at({ sub: "user-G3", scope: "opora:read fit:workouts:read lingua:read" }), "opora_goal_review", {}));
+  assert.equal(both.search, "?period=week&sources=fit%2Clingua");
+  // запись времени без opora:write — отказ до ядра
+  const w = await call(at({ sub: "user-G4", scope: "opora:read" }), "opora_time_add", { task_id: "0b8f8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c", minutes: 30 });
+  assert.equal(textOf(w).error, "insufficient_scope");
+});
+
+test("Goals: opora_goal_delete — только с подтверждением человеком, хеш по {id}", async () => {
+  reset();
+  const id = "0b8f8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c";
+  const tok = at({ sub: "user-GD", scope: "opora:read opora:delete", gid: "g-gd" });
+  const first = textOf(await call(tok, "opora_goal_delete", { id }));
+  assert.equal(first.error, "confirmation_required");
+  assert.equal(st.exchanges.length, 0);
+  assert.equal(st.confirmations.get(first.confirmation_id).hash, opHash("g-gd", "user-GD", "opora_goal_delete", { id }));
+  st.confirmations.get(first.confirmation_id).approved = true;
+  const r = await call(tok, "opora_goal_delete", { id, confirmation_id: first.confirmation_id });
+  assert.notEqual(r.isError, true);
+  assert.equal(textOf(r).path, `/api/goals/${id}`);
+  assert.equal(textOf(r).method, "DELETE");
+  assert.equal(st.exchanges.at(-1).cnf, true);
 });
 
 // ── кэш exchange ───────────────────────────────────────────────────────────────────────────────
