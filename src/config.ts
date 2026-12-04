@@ -58,7 +58,8 @@ export const CONFIG = {
     refreshTtlSec: num("OPORA_MCP_OAUTH_REFRESH_TTL", 7_776_000), // 90 дней.
     // Куда разрешено редиректить код. Строгий allowlist — иначе код утечёт чужому сайту.
     redirectAllowlist: [
-      "https://claude.ai/api/mcp/auth_callback", // hosted: web / mobile / Desktop / Cowork
+      "https://claude.ai/api/mcp/auth_callback", // hosted: web / Desktop / Cowork
+      "https://claude.ai/oauth/callback", // Claude.ai mobile OAuth
       "https://claude.com/api/mcp/auth_callback", // на случай смены домена
       "https://chatgpt.com/connector_platform_oauth_redirect", // ChatGPT (RFC 9207 iss) — фиксированный
       "https://platform.openai.com/apps-manage/oauth", // ChatGPT: проверка/отправка приложения
