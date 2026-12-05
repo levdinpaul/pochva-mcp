@@ -195,15 +195,19 @@ export function registerDocsTools(server: Pick<McpServer, "registerTool">, clien
     "Создать документ с файлом и сохранить в Опоре. Файл — ровно ОДИН способ: file (файл из диалога ChatGPT), data_base64 (до 8 МБ) " +
     "или url (https). Больше 8 МБ или нет другого пути — opora_doc_upload_start. Пример: «Создай PDF-договор и сохрани в Опоре в «Договоры»» " +
     "→ opora_doc_upload category=contracts title=«Договор …». Тип файла проверяет сервер. Подтверждай пользователю сохранение ТОЛЬКО после ответа сервера с id; " +
-    "ошибка — скажи как есть. Ответ: id, статус синхронизации с Drive и распознавания.";
+    "ошибка — скажи как есть. Ответ: id, статус синхронизации с Drive и распознавания. " +
+    "ДУБЛИ: если такой же файл (по содержимому) у пользователя уже сохранён, сервер НЕ создаёт второй документ и отвечает duplicate=true " +
+    "(id и title в ответе — это СУЩЕСТВУЮЩИЙ документ, также existing_id/existing_title и message). Тогда скажи пользователю «такой файл уже есть: <название>» " +
+    "и не говори, что создал новый документ. Только если пользователь явно просит именно копию — повтори вызов с allow_duplicate=true.";
+const DUP_HINT = z.boolean().optional().describe("true — создать документ, даже если такой же файл уже есть (по умолчанию дубль не создаётся: ответ duplicate=true с существующим документом)");
   tool(
     "opora_doc_upload", "Сохранить документ с файлом", uploadDesc,
-    { ...META_SHAPE, ...SOURCE_SHAPE },
+    { ...META_SHAPE, ...SOURCE_SHAPE, allow_duplicate: DUP_HINT },
     async (a) => {
-      const { file, data_base64, url, filename, ownership, ...meta } = a;
+      const { file, data_base64, url, filename, ownership, allow_duplicate, ...meta } = a;
       const body = await buildFileBody({ file, data_base64, url, filename }, f);
       const scope = scopeOf({ scope: meta.scope, ownership });
-      return ok(await client.post("/api/docs/upload", { ...body, meta: withScope(meta, scope, await resolveCategory(client, meta.category, scope)) }));
+      return ok(await client.post("/api/docs/upload", { ...body, ...(allow_duplicate ? { allow_duplicate: true } : {}), meta: withScope(meta, scope, await resolveCategory(client, meta.category, scope)) }));
     },
     FILE_META,
   );
@@ -212,9 +216,11 @@ export function registerDocsTools(server: Pick<McpServer, "registerTool">, clien
     "opora_doc_upload_start", "Начать загрузку файла (сессия)",
     "Для клиентов, умеющих HTTP PUT (Claude Code, скрипты): вернёт одноразовый upload_url (10 минут). Загрузите байты файла методом PUT на upload_url, " +
       "затем вызовите opora_doc_upload_finalize. upload_url одноразовый и секретный: не показывайте посторонним, не сохраняйте в заметках. " +
-      "mode=new — новый документ (meta), mode=version — новая версия существующего (document_id).",
+      "mode=new — новый документ (meta), mode=version — новая версия существующего (document_id). " +
+      "Дубли: если такой файл уже сохранён, opora_doc_upload_finalize вернёт duplicate=true с существующим документом (новый не создаётся); allow_duplicate=true — всё равно создать.",
     {
       mode: z.enum(["new", "version"]), document_id: z.string().uuid().optional().describe("Для mode=version"),
+      allow_duplicate: DUP_HINT.describe("Для mode=new: создать документ, даже если такой файл уже есть"),
       filename: z.string().min(1).max(200), mime: z.string().optional(), size: z.number().int().positive().optional(),
       meta: z.object({ ...META_SHAPE, title: META_SHAPE.title.optional() }).optional().describe("Метаданные нового документа"),
     },
@@ -230,7 +236,9 @@ export function registerDocsTools(server: Pick<McpServer, "registerTool">, clien
 
   tool(
     "opora_doc_upload_finalize", "Завершить загрузку файла",
-    "Завершить сессию после PUT: сервер проверит файл и создаст документ/версию. Подтверждай сохранение только по ответу с id.",
+    "Завершить сессию после PUT: сервер проверит файл и создаст документ/версию. Подтверждай сохранение только по ответу с id. " +
+      "duplicate=true — такой файл уже был: НОВЫЙ документ не создан, в ответе существующий (existing_id/existing_title) — сообщи об этом пользователю. " +
+      "unchanged=true (версия) — файл совпал с текущей версией, ничего не добавлено.",
     { session_id: z.string().min(1).describe("session_id из opora_doc_upload_start") },
     async ({ session_id }) => ok(await client.post(`/api/docs/upload-sessions/${enc(session_id)}/finalize`)),
   );
@@ -276,7 +284,8 @@ export function registerDocsTools(server: Pick<McpServer, "registerTool">, clien
   tool(
     "opora_doc_version_add", "Предложить новую версию файла",
     "Добавить НОВУЮ версию файла документа: комментарий (comment) обязателен — что изменилось. Старая версия СОХРАНЯЕТСЯ и доступна; " +
-      "незаметной замены нет. Файл — один из способов: file, data_base64 (до 8 МБ) или url. Подтверждай только по ответу сервера.",
+      "незаметной замены нет. Файл — один из способов: file, data_base64 (до 8 МБ) или url. Подтверждай только по ответу сервера. " +
+      "Если файл совпал с ТЕКУЩЕЙ версией этого документа, ответ содержит unchanged=true (версия не добавлена) — скажи пользователю, что файл не изменился.",
     {
       id: ID, comment: z.string().min(1).max(1000).describe("Что изменилось в новой версии"), ...SOURCE_SHAPE,
     },
