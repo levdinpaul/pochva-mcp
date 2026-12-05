@@ -125,6 +125,21 @@ function withMeta(server: ToolServer): ToolServer {
 }
 
 /**
+ * Legacy-режим (opora-mcp: свой OAuth/статический Bearer → ядро с api_token, у которого нет step-up):
+ * необратимые инструменты НЕ публикуются. Иначе подключённый клиент (ChatGPT/Claude) удалял бы цель
+ * или чистил корзину заметок без подтверждения человеком (аудит 05.12.2026). Удаление — в приложении
+ * или через шлюз vestora-mcp, где действует step-up.
+ */
+export function withoutIrreversible(server: ToolServer): ToolServer {
+  return {
+    registerTool: ((name: string, config: unknown, cb: unknown) => {
+      if (STEP_UP_LOCAL_TOOLS.has(name)) return undefined;
+      return (server.registerTool as (n: string, c: unknown, f: unknown) => unknown)(name, config, cb);
+    }) as ToolServer["registerTool"],
+  };
+}
+
+/**
  * Набор tools = тонкие обёртки над эндпоинтами opora-core (см. контракт в README).
  * Никакой бизнес-логики здесь: распарсить аргументы, вызвать ядро, вернуть ответ.
  * Контракт эндпоинтов финализируется в Фазе 1 (M3) — при расхождении правим здесь и в ядре синхронно.
@@ -132,8 +147,9 @@ function withMeta(server: ToolServer): ToolServer {
 export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: core }): void {
   // Внутри функции `core` — клиент ЭТОГО запроса (в gateway — с токеном пользователя), а не синглтон.
   const core = ctx.client;
-  // Аннотации/scope добавляем только в gateway-режиме; legacy отдаёт tools/list как раньше.
-  const server = ctx.withMeta ? withMeta(rawServer) : rawServer;
+  // Аннотации/scope добавляем только в gateway-режиме (там же step-up на необратимое);
+  // legacy отдаёт tools/list как раньше, но без необратимых инструментов (см. withoutIrreversible).
+  const server = ctx.withMeta ? withMeta(rawServer) : withoutIrreversible(rawServer);
   registerRulesTools(server, core);
 
   server.registerTool(
