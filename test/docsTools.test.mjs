@@ -106,6 +106,22 @@ test("upload: file-param, base64 и url уходят в /api/docs/upload с meta
   assert.equal(calls[2].body.data_base64, Buffer.from([1, 2, 3]).toString("base64"));
 });
 
+test("дубли: allow_duplicate уходит в тело только если true; описания объясняют duplicate/unchanged", async () => {
+  const { calls, call, tools } = setup();
+  await call("opora_doc_upload", { title: "A", data_base64: "AAAA", filename: "a.pdf" });
+  await call("opora_doc_upload", { title: "B", data_base64: "AAAA", filename: "a.pdf", allow_duplicate: true });
+  await call("opora_doc_upload_start", { mode: "new", filename: "a.pdf", allow_duplicate: true, meta: { title: "C" } });
+  assert.equal("allow_duplicate" in calls[0].body, false);
+  assert.equal(calls[1].body.allow_duplicate, true);
+  assert.equal(calls[2].body.allow_duplicate, true);
+  const desc = (n) => tools.get(n).def.description;
+  assert.match(desc("opora_doc_upload"), /duplicate=true/);
+  assert.match(desc("opora_doc_upload"), /allow_duplicate/);
+  assert.match(desc("opora_doc_upload_finalize"), /duplicate=true/);
+  assert.match(desc("opora_doc_upload_finalize"), /unchanged=true/);
+  assert.match(desc("opora_doc_version_add"), /unchanged=true/);
+});
+
 test("version_add: comment обязателен, тело содержит comment", async () => {
   const { calls, call } = setup();
   await assert.rejects(() => call("opora_doc_version_add", { id: ID, data_base64: "AAAA", filename: "a.pdf" }));
