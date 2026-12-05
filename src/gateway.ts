@@ -166,7 +166,7 @@ async function createConfirmation(p: Principal, tool: string, hash: string, args
 }
 
 export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typeof fetch = fetch): Server {
-  const server = new Server({ name: "vestora-mcp", version: "0.2.0" }, { capabilities: { tools: {} }, instructions: GATEWAY_INSTRUCTIONS });
+  const server = new Server({ name: "vestora-mcp", title: "Vestora", version: "0.2.0", websiteUrl: "https://vestoralife.de", icons: [{ src: "https://opora.vestoralife.de/icon-512.png", mimeType: "image/png", sizes: ["512x512"] }, { src: "https://opora.vestoralife.de/icon-192.png", mimeType: "image/png", sizes: ["192x192"] }] }, { capabilities: { tools: {} }, instructions: GATEWAY_INSTRUCTIONS });
   const local = collectLocal(p, localCore(p, deps));
 
   const downstreamTools = async (app: DownstreamApp): Promise<ToolDef[]> => {
