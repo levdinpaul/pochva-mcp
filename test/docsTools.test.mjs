@@ -27,6 +27,7 @@ const NAMES = [
   "opora_doc_upload_start", "opora_doc_upload_finalize", "opora_doc_update", "opora_doc_version_list", "opora_doc_version_add",
   "opora_doc_links", "opora_doc_link_add", "opora_doc_link_remove", "opora_doc_linked",
   "opora_doc_link_targets", "opora_doc_reminder", "opora_doc_recognition", "opora_doc_suggest_fix",
+  "opora_doc_categories", "opora_doc_category_save", "opora_doc_template_list", "opora_doc_create_from_template",
 ];
 
 test("регистрируются все инструменты с русскими описаниями; удаления нет", () => {
@@ -139,7 +140,7 @@ test("SSRF: localhost, 10.x, http — отказ без обращения к с
 });
 
 test("toolMeta: чтение — opora:read/readOnly, остальное — opora:write", () => {
-  const READ = ["opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list", "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition"];
+  const READ = ["opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list", "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition", "opora_doc_categories", "opora_doc_template_list"];
   for (const n of NAMES) {
     const m = toolMeta(n);
     if (READ.includes(n)) assert.deepEqual([m.scopes, m.readOnly], [["opora:read"], true], n);
@@ -153,4 +154,60 @@ test("suggest_fix шлёт только action=suggest и не вызывает 
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], { m: "POST", path: `/api/docs/${ID}/recognition`, body: { action: "suggest", key: "expires_on", value: "2031-05-01" } });
   assert.ok(!calls.some((c) => c.path.includes("apply")));
+});
+
+test("ownership work, свои категории, напоминания, шаблоны: маршруты и тела", async () => {
+  const CID = "11111111-2222-4333-8444-555555555555";
+  const RID = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+  const calls = [];
+  const tools = new Map();
+  const get = async (path) => { calls.push({ m: "GET", path }); return path === "/api/docs/categories" ? { custom: [
+    { id: CID, title: "Бизнес-план", scope: "personal", archived: false },
+    { id: "fam", title: "Дом", scope: "family", archived: false },
+    { id: "old", title: "Архив", scope: "personal", archived: true }] } : { ok: true }; };
+  const rec = (m) => async (path, body) => { calls.push({ m, path, body }); return { ok: true }; };
+  registerDocsTools({ registerTool: (n, d, h) => tools.set(n, { d, h }) }, { get, post: rec("POST"), patch: rec("PATCH"), del: rec("DELETE") });
+  const call = (n, a) => tools.get(n).h(z.object(tools.get(n).d.inputSchema).parse(a));
+
+  await call("opora_doc_list", { ownership: "work" });
+  await call("opora_doc_update", { id: ID, ownership: "work", category: "Бизнес-план" });
+  await call("opora_doc_reminder", { id: ID, title: "Проверить", date: "2027-03-04" });
+  await call("opora_doc_reminder", { id: ID });
+  await call("opora_doc_reminder", { id: ID, remove_reminder_id: RID });
+  await assert.rejects(call("opora_doc_reminder", { id: ID, days_before: 5, title: "x", date: "2027-03-04" }), /что-то одно/);
+  await assert.rejects(call("opora_doc_reminder", { id: ID, title: "x" }), /title, и date/);
+  await call("opora_doc_category_save", { action: "create", title: "Налоги" });
+  await call("opora_doc_category_save", { action: "archive", category_id: CID });
+  await call("opora_doc_template_list", {});
+  await call("opora_doc_create_from_template", { template: "plan90", values: { goal: "Г", start: "2026-12-10" }, ownership: "work", add_reminder: true, category: "Бизнес-план" });
+  await assert.rejects(call("opora_doc_update", { id: ID, category: "Нет такой" }), /нет категории/);
+  await assert.rejects(call("opora_doc_create_from_template", { template: "blank", values: { title: "t" }, scope: "family", category: "Бизнес-план" }), /другому пространству/);
+  const sig = calls.filter((c) => c.m !== "GET" || c.path !== "/api/docs/categories").map((c) => `${c.m} ${c.path}`);
+  assert.deepEqual(sig, [
+    "GET /api/docs?scope=work",
+    `GET /api/docs/${ID}`.replace(/.*/, `PATCH /api/docs/${ID}`),
+    `POST /api/docs/${ID}/reminders`,
+    `GET /api/docs/${ID}/reminders`,
+    `DELETE /api/docs/${ID}/reminders/${RID}`,
+    "POST /api/docs/categories",
+    `PATCH /api/docs/categories/${CID}`,
+    "GET /api/docs/templates",
+    "POST /api/docs/from-template",
+    `GET /api/docs/${ID}`, // определение scope документа для категории по названию (упавший вызов)
+  ]);
+  const by = (m, p) => calls.find((c) => c.m === m && c.path === p);
+  assert.deepEqual(by("PATCH", `/api/docs/${ID}`).body, { category: CID, scope: "work" });
+  assert.deepEqual(by("POST", `/api/docs/${ID}/reminders`).body, { title: "Проверить", date: "2027-03-04" });
+  assert.deepEqual(by("PATCH", `/api/docs/categories/${CID}`).body, { archived: true });
+  const ft = by("POST", "/api/docs/from-template").body;
+  assert.equal(ft.template, "plan90");
+  assert.equal(ft.add_reminder, true);
+  assert.deepEqual([ft.meta.scope, ft.meta.category], ["work", CID]);
+});
+
+test("read-only scope: новые инструменты записи требуют opora:write", () => {
+  for (const n of ["opora_doc_category_save", "opora_doc_create_from_template", "opora_doc_reminder"]) {
+    assert.deepEqual(toolMeta(n).scopes, ["opora:write"], n);
+    assert.equal(toolMeta(n).readOnly, false, n);
+  }
 });

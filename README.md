@@ -47,7 +47,9 @@ Documents v2 (`opora_doc_*`, prompt-9770; read tools = scope `opora:read`, other
 | `opora_doc_version_add` | `POST /api/docs/:id/versions` | Propose new version (comment required, old kept) |
 | `opora_doc_links / _link_add / _link_remove` | `GET/POST /api/docs/:id/links, DELETE …/links/:linkId` | Document links |
 | `opora_doc_linked / opora_doc_link_targets` | `GET /api/docs/linked, /api/docs/link-targets` | Docs of a task/goal; link target search |
-| `opora_doc_reminder` | `POST /api/docs/:id/reminder` | Renewal reminder task |
+| `opora_doc_reminder` | `POST /api/docs/:id/reminder` (days_before), `GET/POST /api/docs/:id/reminders`, `DELETE …/reminders/:rid` | Several reminders per document: renewal (days_before), custom date (title+date), remove, list |
+| `opora_doc_categories / opora_doc_category_save` | `GET/POST /api/docs/categories`, `PATCH /api/docs/categories/:id` | User categories: list, create, rename, archive/restore (no delete) |
+| `opora_doc_template_list / opora_doc_create_from_template` | `GET /api/docs/templates`, `POST /api/docs/from-template` | Document templates; server renders a PDF (Cyrillic) and stores it as a normal document |
 | `opora_doc_recognition / opora_doc_suggest_fix` | `GET / POST /api/docs/:id/recognition {action:suggest}` | Recognized fields; suggestion only (never /apply) |
 
 ## Stack

@@ -95,6 +95,7 @@ const READ_TOOLS = [
   "opora_get_preferences", "opora_note_list", "opora_note_get", "opora_note_search",
   "opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list",
   "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition",
+  "opora_doc_categories", "opora_doc_template_list",
   "opora_goal_list", "opora_goal_get", "opora_goal_review", "opora_time_list", "opora_task_due_history",
 ];
 const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"];
