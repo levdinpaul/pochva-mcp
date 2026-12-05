@@ -1,0 +1,275 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { core, query } from "./coreClient.js";
+import { fetchAsBase64 } from "./notesTools.js";
+
+/**
+ * Документы v2 (prompt-9770). Тонкие обёртки над /api/docs/** opora-core (контракт — pochva-core
+ * src/lib/docs2/types.ts). Права, RLS, проверка типа файла, Drive и распознавание — в ядре.
+ * Здесь: форма аргументов, три способа передать файл (file-param ChatGPT / base64 / url) и SSRF-проверка url.
+ * Удаление документа и файла через MCP v2 не предусмотрено (есть общий opora_delete).
+ */
+export const DOC_BASE64_MAX_BYTES = 8 * 1024 * 1024;
+
+type Client = Pick<typeof core, "get" | "post" | "patch" | "del">;
+type Fetch = typeof fetch;
+
+function ok(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+}
+
+const enc = encodeURIComponent;
+const ID = z.string().uuid().describe("id документа (UUID из opora_doc_search / opora_doc_list)");
+const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const CATEGORY = z
+  .enum(["personal", "family", "work", "finance", "contracts", "insurance", "cars", "property", "health", "education", "other"])
+  .describe("Категория: personal, family, work, finance, contracts (Договоры), insurance, cars, property, health, education, other");
+const SCOPE = z.enum(["personal", "family"]);
+
+/** Объект файла из ChatGPT (Apps SDK, `_meta["openai/fileParams"]`). */
+export const FILE_PARAM = z
+  .object({
+    download_url: z.string().describe("Временная ссылка на файл (выдаёт ChatGPT)"),
+    file_id: z.string().describe("id файла в ChatGPT"),
+    mime_type: z.string().optional().describe("MIME-тип"),
+    file_name: z.string().optional().describe("Имя файла"),
+  })
+  .describe("Файл из диалога ChatGPT");
+const FILE_META = { "openai/fileParams": ["file"] };
+
+const SOURCE_SHAPE = {
+  file: FILE_PARAM.optional(),
+  data_base64: z.string().optional().describe("Содержимое файла в base64 (до 8 МБ; можно data:…;base64,…)"),
+  url: z.string().optional().describe("https-ссылка на файл (скачает сервер; внутренние адреса запрещены)"),
+  filename: z.string().max(200).optional().describe("Имя файла (с расширением) — для data_base64/url"),
+};
+
+const META_SHAPE = {
+  title: z.string().min(1).max(300).describe("Название документа"),
+  category: CATEGORY.optional(),
+  direction: z.string().optional().describe("Код сферы (doc/home/money/kids/self…)"),
+  scope: SCOPE.optional().describe("personal (по умолчанию) или family — семейное только по прямой просьбе"),
+  tags: z.array(z.string()).max(30).optional(),
+  description: z.string().max(5000).optional(),
+  kind: z.string().max(100).optional().describe("Тип: Паспорт, Договор, Полис…"),
+  number: z.string().max(200).optional().describe("Номер документа"),
+  authority: z.string().max(300).optional().describe("Организация/ведомство"),
+  issued_on: DATE.optional().describe("Дата документа YYYY-MM-DD"),
+  expires_on: DATE.optional().describe("Срок действия YYYY-MM-DD"),
+};
+
+interface Src {
+  file?: z.infer<typeof FILE_PARAM>;
+  data_base64?: string;
+  url?: string;
+  filename?: string;
+}
+
+/** Ровно один источник файла → тело для ядра: {file, filename?} | {data_base64, filename}. */
+export async function buildFileBody(a: Src, f: Fetch): Promise<Record<string, unknown>> {
+  const n = [a.file, a.data_base64, a.url].filter((x) => x !== undefined && x !== "").length;
+  if (n !== 1) throw new Error("нужен ровно один источник файла: file, data_base64 или url");
+  if (a.file) return { file: a.file, filename: a.filename ?? a.file.file_name };
+  if (a.url) {
+    const got = await fetchAsBase64(a.url, f, DOC_BASE64_MAX_BYTES);
+    return { data_base64: got.data_base64, filename: a.filename ?? got.filename };
+  }
+  const raw = (a.data_base64 as string).replace(/^data:[^,]*,/, "");
+  if (Math.floor((raw.length * 3) / 4) > DOC_BASE64_MAX_BYTES + 2) throw new Error(`файл больше ${DOC_BASE64_MAX_BYTES / 1024 / 1024} МБ: используйте file или opora_doc_upload_start`);
+  if (!a.filename) throw new Error("filename обязателен вместе с data_base64");
+  return { data_base64: a.data_base64, filename: a.filename };
+}
+
+export function registerDocsTools(server: Pick<McpServer, "registerTool">, client: Client = core, f: Fetch = fetch): void {
+  const reg = server.registerTool.bind(server) as (n: string, c: unknown, h: (a: never) => Promise<unknown>) => unknown;
+  const tool = <S extends z.ZodRawShape>(
+    name: string,
+    title: string,
+    description: string,
+    inputSchema: S,
+    handler: (a: z.infer<z.ZodObject<S>>) => Promise<unknown>,
+    meta?: Record<string, unknown>,
+  ) => reg(name, { title, description, inputSchema, ...(meta ? { _meta: meta } : {}) }, handler as never);
+
+  tool(
+    "opora_doc_search", "Поиск по документам",
+    "Поиск по документам Опоры: названию, тегам и ТЕКСТУ внутри файлов (распознанному). Пример: «найди договор аренды» → q:«аренда». " +
+      "state: valid/expiring/expired/none (срок действия).",
+    {
+      q: z.string().min(1).describe("Слова для поиска"),
+      category: CATEGORY.optional(), scope: z.enum(["all", "personal", "family"]).optional(),
+      state: z.enum(["valid", "expiring", "expired", "none"]).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+    async (a) => ok(await client.get(`/api/docs${query(a)}`)),
+  );
+
+  tool(
+    "opora_doc_list", "Список документов",
+    "Список документов с фильтрами и сортировкой (recent — недавние, title, expires — по сроку). Пример: «что у меня в Договорах» → category=contracts.",
+    {
+      category: CATEGORY.optional(), scope: z.enum(["all", "personal", "family"]).optional(),
+      starred: z.boolean().optional().describe("Только избранные"),
+      sort: z.enum(["recent", "title", "expires"]).optional(),
+      limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional(),
+    },
+    async ({ starred, ...a }) => ok(await client.get(`/api/docs${query({ ...a, starred: starred ? 1 : undefined })}`)),
+  );
+
+  tool(
+    "opora_doc_get", "Открыть документ",
+    "Документ по id: метаданные, версии файла, связи (задачи/цели/события), статус синхронизации с Google Drive и распознавания.",
+    { id: ID },
+    async ({ id }) => ok(await client.get(`/api/docs/${enc(id)}`)),
+  );
+
+  tool(
+    "opora_doc_text", "Текст документа",
+    "Извлечённый текст документа (постранично: offset/limit). Честно смотрите status: queued/processing — текст ещё готовится, " +
+      "unsupported/empty/error — текста нет; не выдумывайте содержимое. truncated=true — есть продолжение (увеличьте offset).",
+    { id: ID, offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(50000).optional() },
+    async ({ id, ...p }) => ok(await client.get(`/api/docs/${enc(id)}/text${query(p)}`)),
+  );
+
+  tool(
+    "opora_doc_link", "Временная ссылка на файл",
+    "Временная ссылка на скачивание файла документа: действует 5 минут, привязана к файлу. НЕ публикуйте и не пересылайте её; " +
+      "показывайте только самому пользователю. Без file_id — актуальная версия.",
+    { id: ID, file_id: z.string().optional().describe("id файла (из opora_doc_get → versions[].file.id)") },
+    async ({ id, file_id }) => ok(await client.post(`/api/docs/${enc(id)}/link-temp`, { file_id })),
+  );
+
+  const uploadDesc =
+    "Создать документ с файлом и сохранить в Опоре. Файл — ровно ОДИН способ: file (файл из диалога ChatGPT), data_base64 (до 8 МБ) " +
+    "или url (https). Больше 8 МБ или нет другого пути — opora_doc_upload_start. Пример: «Создай PDF-договор и сохрани в Опоре в «Договоры»» " +
+    "→ opora_doc_upload category=contracts title=«Договор …». Тип файла проверяет сервер. Подтверждай пользователю сохранение ТОЛЬКО после ответа сервера с id; " +
+    "ошибка — скажи как есть. Ответ: id, статус синхронизации с Drive и распознавания.";
+  tool(
+    "opora_doc_upload", "Сохранить документ с файлом", uploadDesc,
+    { ...META_SHAPE, ...SOURCE_SHAPE },
+    async (a) => {
+      const { file, data_base64, url, filename, ...meta } = a;
+      const body = await buildFileBody({ file, data_base64, url, filename }, f);
+      return ok(await client.post("/api/docs/upload", { ...body, meta }));
+    },
+    FILE_META,
+  );
+
+  tool(
+    "opora_doc_upload_start", "Начать загрузку файла (сессия)",
+    "Для клиентов, умеющих HTTP PUT (Claude Code, скрипты): вернёт одноразовый upload_url (10 минут). Загрузите байты файла методом PUT на upload_url, " +
+      "затем вызовите opora_doc_upload_finalize. upload_url одноразовый и секретный: не показывайте посторонним, не сохраняйте в заметках. " +
+      "mode=new — новый документ (meta), mode=version — новая версия существующего (document_id).",
+    {
+      mode: z.enum(["new", "version"]), document_id: z.string().uuid().optional().describe("Для mode=version"),
+      filename: z.string().min(1).max(200), mime: z.string().optional(), size: z.number().int().positive().optional(),
+      meta: z.object({ ...META_SHAPE, title: META_SHAPE.title.optional() }).optional().describe("Метаданные нового документа"),
+    },
+    async (a) => ok(await client.post("/api/docs/upload-sessions", a)),
+  );
+
+  tool(
+    "opora_doc_upload_finalize", "Завершить загрузку файла",
+    "Завершить сессию после PUT: сервер проверит файл и создаст документ/версию. Подтверждай сохранение только по ответу с id.",
+    { session_id: z.string().min(1).describe("session_id из opora_doc_upload_start") },
+    async ({ session_id }) => ok(await client.post(`/api/docs/upload-sessions/${enc(session_id)}/finalize`)),
+  );
+
+  tool(
+    "opora_doc_update", "Изменить документ",
+    "Изменить метаданные документа (без файла): передавайте ТОЛЬКО меняемые поля. Пример: «срок паспорта до 2031-05-01» → expires_on. " +
+      "Новый файл — opora_doc_version_add. null очищает поле.",
+    {
+      id: ID,
+      title: z.string().min(1).max(300).optional(), category: CATEGORY.optional(), direction: z.string().nullable().optional(),
+      tags: z.array(z.string()).max(30).optional(), description: z.string().max(5000).nullable().optional(),
+      kind: z.string().max(100).nullable().optional(), number: z.string().max(200).nullable().optional(),
+      authority: z.string().max(300).nullable().optional(), issued_on: DATE.nullable().optional(), expires_on: DATE.nullable().optional(),
+      starred: z.boolean().optional(), expiry_threshold_days: z.number().int().min(1).max(365).nullable().optional(),
+    },
+    async ({ id, ...patch }) => ok(await client.patch(`/api/docs/${enc(id)}`, patch)),
+  );
+
+  tool(
+    "opora_doc_version_list", "Версии документа",
+    "Список версий файла документа (номер, комментарий, автор, статус Drive). Берётся из opora_doc_get.",
+    { id: ID },
+    async ({ id }) => {
+      const d = (await client.get(`/api/docs/${enc(id)}`)) as { versions?: unknown[] } | null;
+      return ok({ id, versions: d?.versions ?? [] });
+    },
+  );
+
+  tool(
+    "opora_doc_version_add", "Предложить новую версию файла",
+    "Добавить НОВУЮ версию файла документа: комментарий (comment) обязателен — что изменилось. Старая версия СОХРАНЯЕТСЯ и доступна; " +
+      "незаметной замены нет. Файл — один из способов: file, data_base64 (до 8 МБ) или url. Подтверждай только по ответу сервера.",
+    {
+      id: ID, comment: z.string().min(1).max(1000).describe("Что изменилось в новой версии"), ...SOURCE_SHAPE,
+    },
+    async ({ id, comment, ...src }) => {
+      const body = await buildFileBody(src, f);
+      return ok(await client.post(`/api/docs/${enc(id)}/versions`, { ...body, comment }));
+    },
+    FILE_META,
+  );
+
+  const TYPE = z.enum(["task", "event", "goal", "note", "person", "transaction"]);
+  tool(
+    "opora_doc_links", "Связи документа",
+    "С чем связан документ: задачи, события, цели, заметки, люди, операции.",
+    { id: ID },
+    async ({ id }) => ok(await client.get(`/api/docs/${enc(id)}/links`)),
+  );
+  tool(
+    "opora_doc_link_add", "Связать документ",
+    "Связать документ с задачей/событием/целью/заметкой/человеком/операцией. target_id берите из результатов чтения или opora_doc_link_targets, не выдумывайте.",
+    { id: ID, target_type: TYPE, target_id: z.string().min(1) },
+    async ({ id, ...b }) => ok(await client.post(`/api/docs/${enc(id)}/links`, b)),
+  );
+  tool(
+    "opora_doc_link_remove", "Убрать связь документа",
+    "Убрать связь (сам документ остаётся). link_id — из opora_doc_links.",
+    { id: ID, link_id: z.string().min(1) },
+    async ({ id, link_id }) => ok(await client.del(`/api/docs/${enc(id)}/links/${enc(link_id)}`)),
+  );
+  tool(
+    "opora_doc_linked", "Документы цели/задачи",
+    "Документы, привязанные к задаче/событию/цели/заметке/человеку. Пример: «какие документы у этой цели» → type=goal, id.",
+    { type: TYPE, id: z.string().min(1).describe("id цели/задачи/…") },
+    async (a) => ok(await client.get(`/api/docs/linked${query(a)}`)),
+  );
+  tool(
+    "opora_doc_link_targets", "Что можно связать",
+    "Поиск целей связывания (задачи, цели, события…) по названию — чтобы получить реальный target_id для opora_doc_link_add.",
+    { type: TYPE, q: z.string().optional() },
+    async (a) => ok(await client.get(`/api/docs/link-targets${query(a)}`)),
+  );
+
+  tool(
+    "opora_doc_reminder", "Напомнить о сроке документа",
+    "Создать задачу-напоминание «Продлить: …» за N дней до окончания срока документа (нужен expires_on). Повтор не создаёт дубль.",
+    { id: ID, days_before: z.number().int().min(1).max(365) },
+    async ({ id, days_before }) => ok(await client.post(`/api/docs/${enc(id)}/reminder`, { days_before })),
+  );
+
+  tool(
+    "opora_doc_recognition", "Распознанные поля",
+    "Что система распознала в документе (тип, организация, номер, даты, сумма) со статусом каждого поля. Это ПРЕДЛОЖЕНИЯ: " +
+      "юридически значимые поля подтверждает пользователь в интерфейсе.",
+    { id: ID },
+    async ({ id }) => ok(await client.get(`/api/docs/${enc(id)}/recognition`)),
+  );
+  tool(
+    "opora_doc_suggest_fix", "Предложить исправление поля",
+    "Предложить исправленное значение распознанного поля (key: doc_type, title, organization, number, issued_on, expires_on, amount, currency, person, date). " +
+      "Это только ПРЕДЛОЖЕНИЕ (action suggest): состояние поля не меняется, в карточку документа оно НЕ переносится — пользователь видит «Предложено ассистентом» и подтверждает в интерфейсе. " +
+      "Юридически значимые поля (номер, сроки, суммы) сам не подтверждай.",
+    {
+      id: ID,
+      key: z.enum(["doc_type", "title", "organization", "number", "issued_on", "expires_on", "amount", "currency", "person", "date"]),
+      value: z.string().min(1).max(200),
+    },
+    async ({ id, key, value }) => ok(await client.post(`/api/docs/${enc(id)}/recognition`, { action: "suggest", key, value })),
+  );
+}

@@ -33,6 +33,23 @@ Two independent auth boundaries — compromising one token does not expose the o
 | `pochva_doc_add` | `POST /api/documents` | Add a document (metadata) |
 | `pochva_doc_expiring` | `GET /api/documents/expiring` | Documents expiring within N days |
 
+Documents v2 (`opora_doc_*`, prompt-9770; read tools = scope `opora:read`, others `opora:write`; no delete tools):
+
+| Tool | Endpoint | Description |
+|---|---|---|
+| `opora_doc_search / opora_doc_list` | `GET /api/docs` | Search / list documents |
+| `opora_doc_get / opora_doc_version_list` | `GET /api/docs/:id` | Document detail / versions |
+| `opora_doc_text` | `GET /api/docs/:id/text` | Extracted text (status honest) |
+| `opora_doc_link` | `POST /api/docs/:id/link-temp` | Temp download link (5 min) |
+| `opora_doc_upload` | `POST /api/docs/upload` | New document + file (file param / base64 / url) |
+| `opora_doc_upload_start / _finalize` | `POST /api/docs/upload-sessions[/:sid/finalize]` | One-time PUT upload session |
+| `opora_doc_update` | `PATCH /api/docs/:id` | Edit metadata |
+| `opora_doc_version_add` | `POST /api/docs/:id/versions` | Propose new version (comment required, old kept) |
+| `opora_doc_links / _link_add / _link_remove` | `GET/POST /api/docs/:id/links, DELETE …/links/:linkId` | Document links |
+| `opora_doc_linked / opora_doc_link_targets` | `GET /api/docs/linked, /api/docs/link-targets` | Docs of a task/goal; link target search |
+| `opora_doc_reminder` | `POST /api/docs/:id/reminder` | Renewal reminder task |
+| `opora_doc_recognition / opora_doc_suggest_fix` | `GET / POST /api/docs/:id/recognition {action:suggest}` | Recognized fields; suggestion only (never /apply) |
+
 ## Stack
 
 - **Runtime:** Node.js 20, TypeScript
