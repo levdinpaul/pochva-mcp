@@ -5,6 +5,7 @@ import { registerNotesTools } from "./notesTools.js";
 import { registerDocsTools } from "./docsTools.js";
 import { registerRulesTools } from "./rulesTools.js";
 import { type GoalSources, registerGoalsTools } from "./goalsTools.js";
+import { GROWTH_READ_TOOLS, registerGrowthTools } from "./growthTools.js";
 
 /** Единый формат ответа tool: текстовый блок с JSON от ядра. */
 function ok(data: unknown) {
@@ -97,6 +98,7 @@ const READ_TOOLS = [
   "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition",
   "opora_doc_categories", "opora_doc_template_list",
   "opora_goal_list", "opora_goal_get", "opora_goal_review", "opora_time_list", "opora_task_due_history",
+  ...GROWTH_READ_TOOLS,
 ];
 const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"];
 /** Необратимые: destructiveHint + step-up в шлюзе. */
@@ -673,4 +675,5 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
   registerNotesTools(server, core); // «Заметки» (prompt-9901) — src/notesTools.ts
   registerDocsTools(server, core); // «Документы v2» (prompt-9770) — src/docsTools.ts
   registerGoalsTools(server, core, ctx.goalSources); // Vestora Goals — src/goalsTools.ts
+  registerGrowthTools(server, core); // «Моё развитие» — src/growthTools.ts
 }
