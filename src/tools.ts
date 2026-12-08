@@ -97,6 +97,7 @@ const READ_TOOLS = [
   "opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list",
   "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition",
   "opora_doc_categories", "opora_doc_template_list",
+  "opora_drive_search", "opora_drive_get_metadata", "opora_drive_read",
   "opora_goal_list", "opora_goal_get", "opora_goal_review", "opora_time_list", "opora_task_due_history",
   ...GROWTH_READ_TOOLS,
 ];
