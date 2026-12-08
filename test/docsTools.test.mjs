@@ -28,6 +28,7 @@ const NAMES = [
   "opora_doc_links", "opora_doc_link_add", "opora_doc_link_remove", "opora_doc_linked",
   "opora_doc_link_targets", "opora_doc_reminder", "opora_doc_recognition", "opora_doc_suggest_fix",
   "opora_doc_categories", "opora_doc_category_save", "opora_doc_template_list", "opora_doc_create_from_template",
+  "opora_drive_search", "opora_drive_get_metadata", "opora_drive_read",
 ];
 
 test("регистрируются все инструменты с русскими описаниями; удаления нет", () => {
@@ -156,7 +157,7 @@ test("SSRF: localhost, 10.x, http — отказ без обращения к с
 });
 
 test("toolMeta: чтение — opora:read/readOnly, остальное — opora:write", () => {
-  const READ = ["opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list", "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition", "opora_doc_categories", "opora_doc_template_list"];
+  const READ = ["opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list", "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition", "opora_doc_categories", "opora_doc_template_list", "opora_drive_search", "opora_drive_get_metadata", "opora_drive_read"];
   for (const n of NAMES) {
     const m = toolMeta(n);
     if (READ.includes(n)) assert.deepEqual([m.scopes, m.readOnly], [["opora:read"], true], n);
@@ -226,4 +227,27 @@ test("read-only scope: новые инструменты записи требу
     assert.deepEqual(toolMeta(n).scopes, ["opora:write"], n);
     assert.equal(toolMeta(n).readOnly, false, n);
   }
+});
+
+const DRIVE_ID = "1iuORPY7u3tSsePN0T1-fBu4BLkY3bFMED9AVGloGEHU";
+
+test("Google Диск: поиск/метаданные/чтение → маршруты ядра, только чтение", async () => {
+  const { calls, call, tools } = setup();
+  await call("opora_drive_search", { q: "03_learning_state" });
+  await call("opora_drive_search", { q: "Deutsch", page_token: "tok-2", page_size: 5 });
+  await call("opora_drive_get_metadata", { file_id: DRIVE_ID });
+  await call("opora_drive_read", { file_id: DRIVE_ID, offset: 100, limit: 500 });
+  assert.deepEqual(calls.map((c) => `${c.m} ${c.path}`), [
+    "GET /api/docs/drive/search?q=03_learning_state",
+    "GET /api/docs/drive/search?q=Deutsch&pageToken=tok-2&pageSize=5",
+    `GET /api/docs/drive/files/${DRIVE_ID}`,
+    `GET /api/docs/drive/files/${DRIVE_ID}/text?offset=100&limit=500`,
+  ]);
+  assert.match(tools.get("opora_drive_search").def.description, /opora_doc_search не нашёл — ищи на Google Диске/);
+  for (const n of ["opora_drive_search", "opora_drive_get_metadata", "opora_drive_read"]) {
+    assert.match(tools.get(n).def.description, /drive_search_scope_missing/, n);
+    assert.deepEqual(toolMeta(n), { scopes: ["opora:read"], readOnly: true, destructive: false }, n);
+  }
+  assert.throws(() => z.object(tools.get("opora_drive_read").def.inputSchema).parse({ file_id: "../x" }));
+  assert.throws(() => z.object(tools.get("opora_drive_search").def.inputSchema).parse({ q: "" }));
 });

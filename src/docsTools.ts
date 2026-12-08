@@ -154,6 +154,46 @@ export function registerDocsTools(server: Pick<McpServer, "registerTool">, clien
     async ({ ownership, ...a }) => ok(await client.get(`/api/docs${query({ ...a, scope: ownership ?? a.scope, category: await resolveCategory(client, a.category) })}`)),
   );
 
+  /* ── Google Диск целиком (drive.readonly у пользователя): только чтение, в библиотеку Опоры НЕ импортирует ── */
+  const DRIVE_ID = z.string().regex(/^[A-Za-z0-9_-]{10,200}$/).describe("id файла Google Диска (из opora_drive_search)");
+  const DRIVE_SCOPE_NOTE =
+    "Нужен доступ «поиск по всему Диску». Ошибка drive_search_scope_missing → дайте пользователю connect_url " +
+    "(открыть в браузере, войти в Опору, разрешить чтение Google Диска), после этого повторите вызов.";
+
+  tool(
+    "opora_drive_search", "Поиск на Google Диске",
+    "Поиск по ВСЕМУ Google Диску пользователя (не только по библиотеке Опоры): по имени файла и полному тексту, включая общие диски. " +
+      "Если opora_doc_search не нашёл — ищи на Google Диске этим инструментом. Пример: «Deutsch B1 learning state» → q:«03_learning_state». " +
+      "Выдача: files[] {id, name, mimeType, webViewLink, modifiedTime, size}; nextPageToken — следующая страница. " +
+      "Текст файла — opora_drive_read, метаданные — opora_drive_get_metadata. " + DRIVE_SCOPE_NOTE,
+    {
+      q: z.string().min(1).max(200).describe("Слова для поиска (часть имени файла или текста)"),
+      page_token: z.string().max(2000).optional().describe("nextPageToken из прошлого ответа"),
+      page_size: z.number().int().min(1).max(50).optional().describe("Сколько файлов вернуть (по умолчанию 20)"),
+    },
+    async ({ q, page_token, page_size }) => ok(await client.get(`/api/docs/drive/search${query({ q, pageToken: page_token, pageSize: page_size })}`)),
+  );
+
+  tool(
+    "opora_drive_get_metadata", "Файл Google Диска: сведения",
+    "Метаданные файла Google Диска по id: name, mimeType, modifiedTime, size, webViewLink. " + DRIVE_SCOPE_NOTE,
+    { file_id: DRIVE_ID },
+    async ({ file_id }) => ok(await client.get(`/api/docs/drive/files/${enc(file_id)}`)),
+  );
+
+  tool(
+    "opora_drive_read", "Прочитать файл Google Диска",
+    "Текст файла Google Диска (только чтение): Google Документы и Презентации — как текст, Таблицы — CSV (первый лист), PDF и .docx — извлечённый текст. " +
+      "Окном: offset/limit в символах; next_offset ≠ null — есть продолжение. Честно смотрите status: unsupported/too_large/empty/error — текста нет, " +
+      "не выдумывайте содержимое (дайте пользователю webViewLink). " + DRIVE_SCOPE_NOTE,
+    {
+      file_id: DRIVE_ID,
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(100000).optional().describe("Символов за раз (по умолчанию 20000)"),
+    },
+    async ({ file_id, ...p }) => ok(await client.get(`/api/docs/drive/files/${enc(file_id)}/text${query(p)}`)),
+  );
+
   tool(
     "opora_doc_list", "Список документов",
     "Список документов с фильтрами и сортировкой (recent — недавние, title, expires — по сроку). Пример: «что у меня в Договорах» → category=contracts.",
