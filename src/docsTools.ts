@@ -194,6 +194,55 @@ export function registerDocsTools(server: Pick<McpServer, "registerTool">, clien
     async ({ file_id, ...p }) => ok(await client.get(`/api/docs/drive/files/${enc(file_id)}/text${query(p)}`)),
   );
 
+  /* ── Запись в Google Docs пользователя (scope Google drive, «Разрешить запись на Диск»): дописать / заменить / создать. Удаления нет ── */
+  const DRIVE_WRITE_NOTE =
+    "Нужен доступ «запись на Диск». Ошибка drive_write_scope_missing → дайте пользователю connect_url " +
+    "(открыть в браузере, войти в Опору, разрешить Google доступ к Диску), после этого повторите вызов. " +
+    "drive_unsupported — файл не Google Документ (PDF, Word, Таблицы не правятся).";
+  const WRITE_TEXT = z.string().max(100000);
+
+  tool(
+    "opora_drive_doc_append", "Дописать в Google Документ",
+    "Дописывает текст в КОНЕЦ Google Документа (например, новая запись журнала). Остальной текст не меняется. " +
+      "newline_before=true (по умолчанию) — с новой строки. file_id — из opora_drive_search. " +
+      "Выдача: id, name, webViewLink, modifiedTime. " + DRIVE_WRITE_NOTE,
+    {
+      file_id: DRIVE_ID,
+      text: WRITE_TEXT.min(1).describe("Что дописать (до 100 000 символов)"),
+      newline_before: z.boolean().optional().describe("Начать с новой строки (по умолчанию true)"),
+    },
+    async ({ file_id, text, newline_before }) =>
+      ok(await client.post(`/api/docs/drive/files/${enc(file_id)}/append`, { text, newline_before: newline_before ?? true })),
+  );
+
+  tool(
+    "opora_drive_doc_replace", "Заменить текст в Google Документе",
+    "Заменяет ВСЕ вхождения find на replace в Google Документе (пустой replace — удалить фрагмент). " +
+      "match_case=true — с учётом регистра (по умолчанию без). Перед заменой прочитайте документ (opora_drive_read) и берите find точно из текста. " +
+      "Выдача: id, name, webViewLink, modifiedTime, occurrences_changed (0 — ничего не найдено, документ не изменён). " + DRIVE_WRITE_NOTE,
+    {
+      file_id: DRIVE_ID,
+      find: WRITE_TEXT.min(1).describe("Какой текст искать"),
+      replace: WRITE_TEXT.describe("На что заменить (может быть пустым)"),
+      match_case: z.boolean().optional().describe("Учитывать регистр (по умолчанию false)"),
+    },
+    async ({ file_id, find, replace, match_case }) =>
+      ok(await client.post(`/api/docs/drive/files/${enc(file_id)}/replace`, { find, replace, match_case: match_case ?? false })),
+  );
+
+  tool(
+    "opora_drive_doc_create", "Создать Google Документ",
+    "Создаёт НОВЫЙ Google Документ на Диске пользователя: name, необязательный начальный text, parent_id — id папки (без него — в корне «Мой диск»). " +
+      "Пример: «заведи журнал по немецкому» → name:«Журнал Deutsch B1». Выдача: id, name, webViewLink, modifiedTime — дальше дописывайте через opora_drive_doc_append. " +
+      DRIVE_WRITE_NOTE,
+    {
+      name: z.string().min(1).max(200).describe("Название документа"),
+      text: WRITE_TEXT.optional().describe("Начальный текст (до 100 000 символов)"),
+      parent_id: DRIVE_ID.optional().describe("id папки Google Диска (из opora_drive_search)"),
+    },
+    async ({ name, text, parent_id }) => ok(await client.post("/api/docs/drive/files", { name, text, parent_id })),
+  );
+
   tool(
     "opora_doc_list", "Список документов",
     "Список документов с фильтрами и сортировкой (recent — недавние, title, expires — по сроку). Пример: «что у меня в Договорах» → category=contracts.",

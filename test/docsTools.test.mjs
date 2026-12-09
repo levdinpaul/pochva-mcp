@@ -29,6 +29,7 @@ const NAMES = [
   "opora_doc_link_targets", "opora_doc_reminder", "opora_doc_recognition", "opora_doc_suggest_fix",
   "opora_doc_categories", "opora_doc_category_save", "opora_doc_template_list", "opora_doc_create_from_template",
   "opora_drive_search", "opora_drive_get_metadata", "opora_drive_read",
+  "opora_drive_doc_append", "opora_drive_doc_replace", "opora_drive_doc_create",
 ];
 
 test("регистрируются все инструменты с русскими описаниями; удаления нет", () => {
@@ -250,4 +251,38 @@ test("Google Диск: поиск/метаданные/чтение → марш
   }
   assert.throws(() => z.object(tools.get("opora_drive_read").def.inputSchema).parse({ file_id: "../x" }));
   assert.throws(() => z.object(tools.get("opora_drive_search").def.inputSchema).parse({ q: "" }));
+});
+
+test("Google Документы: append/replace/create → POST в ядро, opora:write, не destructive, удаления нет", async () => {
+  const { calls, call, tools } = setup();
+  await call("opora_drive_doc_append", { file_id: DRIVE_ID, text: "Запись 09.12" });
+  await call("opora_drive_doc_append", { file_id: DRIVE_ID, text: "!", newline_before: false });
+  await call("opora_drive_doc_replace", { file_id: DRIVE_ID, find: "Modul 3", replace: "Modul 4" });
+  await call("opora_drive_doc_replace", { file_id: DRIVE_ID, find: "a", replace: "", match_case: true });
+  await call("opora_drive_doc_create", { name: "Журнал Claude", text: "Старт", parent_id: "folder0000001" });
+  await call("opora_drive_doc_create", { name: "Пустой" });
+  assert.deepEqual(calls.map((c) => [c.m, c.path, c.body]), [
+    ["POST", `/api/docs/drive/files/${DRIVE_ID}/append`, { text: "Запись 09.12", newline_before: true }],
+    ["POST", `/api/docs/drive/files/${DRIVE_ID}/append`, { text: "!", newline_before: false }],
+    ["POST", `/api/docs/drive/files/${DRIVE_ID}/replace`, { find: "Modul 3", replace: "Modul 4", match_case: false }],
+    ["POST", `/api/docs/drive/files/${DRIVE_ID}/replace`, { find: "a", replace: "", match_case: true }],
+    ["POST", "/api/docs/drive/files", { name: "Журнал Claude", text: "Старт", parent_id: "folder0000001" }],
+    ["POST", "/api/docs/drive/files", { name: "Пустой", text: undefined, parent_id: undefined }],
+  ]);
+  for (const n of ["opora_drive_doc_append", "opora_drive_doc_replace", "opora_drive_doc_create"]) {
+    const d = tools.get(n).def.description;
+    assert.match(d, /drive_write_scope_missing/, n);
+    assert.match(d, /connect_url/, n);
+    assert.match(d, /webViewLink, modifiedTime/, n);
+    assert.deepEqual(toolMeta(n), { scopes: ["opora:write"], readOnly: false, destructive: false }, n);
+  }
+  assert.match(tools.get("opora_drive_doc_replace").def.description, /occurrences_changed/);
+  const parse = (n, a) => z.object(tools.get(n).def.inputSchema).parse(a);
+  assert.throws(() => parse("opora_drive_doc_append", { file_id: DRIVE_ID, text: "" }));
+  assert.throws(() => parse("opora_drive_doc_append", { file_id: DRIVE_ID, text: "x".repeat(100001) }));
+  assert.throws(() => parse("opora_drive_doc_append", { file_id: "../x", text: "x" }));
+  assert.throws(() => parse("opora_drive_doc_replace", { file_id: DRIVE_ID, find: "", replace: "x" }));
+  assert.throws(() => parse("opora_drive_doc_create", { name: "" }));
+  assert.throws(() => parse("opora_drive_doc_create", { name: "x", parent_id: "bad id" }));
+  assert.ok(![...tools.keys()].some((n) => n.startsWith("opora_drive_") && /delete|trash|remove/.test(n)));
 });
