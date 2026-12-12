@@ -15,6 +15,7 @@
     "test:gateway": "npm run build && node --test test/gateway.test.mjs",
     "test:goals": "npm run build && node --test test/goalsTools.test.mjs",
     "test:growth": "npm run build && node --test test/growthTools.test.mjs",
+    "test:schedule": "npm run build && node --test test/scheduleTools.test.mjs",
     "test:docs": "npm run build && node --test test/docsTools.test.mjs",
     "test:legacy": "npm run build && node --test test/legacyTools.test.mjs"
   },
