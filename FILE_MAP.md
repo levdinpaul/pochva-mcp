@@ -10,6 +10,7 @@
 - Vestora Goals (цели, этапы, время, переносы, обзор) -> `src/goalsTools.ts` (opora_goal_*, opora_time_*, opora_task_due_history; обзор берёт FitHilf/Lingua только по скоупам подключения — `goalSourcesFromScopes`); тесты `npm run test:goals`
 - «Моё развитие» (год, циклы/марафоны, спринты, направления, недельный обзор) -> `src/growthTools.ts` (opora_growth_*; задачи/привычки только ссылками, закрытие — снимок истории, удалений нет); тесты `npm run test:growth`
 - Документы v2 (prompt-9770: поиск/список/текст, загрузка file-param|base64|url|upload-session, версии, связи, напоминание, распознавание-предложения) -> `src/docsTools.ts` (opora_doc_*; v1 opora_doc_add/expiring остались в `src/tools.ts`); тесты `npm run test:docs`
+- Расписание Алисы (школа) и график смен Флеге -> `src/scheduleTools.ts` (opora_schedule_get/update, opora_roster_get/set; ядро: `/api/schedule`, `/api/roster` с Bearer); тесты `npm run test:schedule`
 - Клиент к ядру pochva-core -> `src/coreClient.ts` (сервисный Bearer, HTTP к `/api/*`)
 - Auth входа (Bearer владельца) -> `src/auth.ts`
 - OAuth для Claude-коннектора -> `src/oauth.ts`, `src/jwt.ts`
