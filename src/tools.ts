@@ -582,7 +582,7 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
     {
       title: "Записать деньги",
       description:
-        "Доход или расход надиктовкой. «потратил 40 евро на продукты» → расход 40 €, категория «продукты». «получил 1500 зарплата» → доход. Сумма в евро; категория по названию (создаётся, если новая). По умолчанию тип — расход.",
+        "Доход или расход надиктовкой. «потратил 40 евро на продукты» → расход 40 €, категория «продукты». «получил 1500 зарплата» → доход. Сумма в евро; категория по названию (создаётся, если новая). По умолчанию тип — расход. Контур scope: personal (по умолчанию, семейный бюджет) или business (бизнес — считается ОТДЕЛЬНО, в семейный бюджет и лимиты не попадает). Для business: client (клиент), project (проект/заказ), payment_status (paid — оплачен, по умолчанию; invoiced — счёт выставлен, ждём оплату); категории у бизнес-записи нет.",
       inputSchema: {
         text: z.string().min(1).describe("Фраза: «потратил 40 евро на продукты», «получил 1500 зарплата»"),
         kind: z.enum(["income", "expense"]).optional().describe("Явно доход/расход (иначе определяется по тексту)"),
@@ -590,16 +590,25 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
         category: z.string().optional().describe("Категория явно (иначе из текста)"),
         on_date: z.string().optional().describe("Дата операции YYYY-MM-DD (по умолчанию сегодня)"),
         note: z.string().optional().describe("Заметка (по умолчанию — исходная фраза)"),
+        scope: z.enum(["personal", "business"]).optional().describe("Контур: personal — семейный бюджет (по умолчанию), business — бизнес (отдельно от семьи)"),
+        client: z.string().max(200).optional().describe("Только business: клиент (необязательно)"),
+        project: z.string().max(200).optional().describe("Только business: проект/заказ (необязательно)"),
+        payment_status: z.enum(["invoiced", "paid"]).optional().describe("Только business: invoiced — счёт выставлен, paid — оплачен (по умолчанию paid)"),
       },
     },
     async (args) => {
       const p = parseMoneyText(args.text);
+      const business = args.scope === "business";
       const body = {
         kind: args.kind ?? p.kind,
         amount: args.amount ?? p.amount ?? undefined,
-        category: args.category ?? p.category ?? undefined,
+        // категории — справочник семейного бюджета; бизнес-запись их не получает
+        category: business ? undefined : args.category ?? p.category ?? undefined,
         on_date: args.on_date,
         note: args.note ?? args.text,
+        ...(business
+          ? { scope: "business", client: args.client, project: args.project, payment_status: args.payment_status }
+          : {}),
       };
       return ok(await core.post("/api/money", body));
     },
@@ -611,10 +620,11 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
     {
       title: "Аналитика денег",
       description:
-        "Сводка + расходы по категориям (доля %) + динамика по месяцам за период. Чтобы ответить «сколько потратил на еду в этом месяце». mode: month|year (по умолчанию месяц), period: YYYY-MM или YYYY (по умолчанию текущий).",
+        "Сводка + расходы по категориям (доля %) + динамика по месяцам за период. Чтобы ответить «сколько потратил на еду в этом месяце». mode: month|year (по умолчанию месяц), period: YYYY-MM или YYYY (по умолчанию текущий). scope: personal (по умолчанию) — семейный бюджет; business — бизнес-сводка месяца: приходы/расходы/итог по ОПЛАЧЕННЫМ записям, разбивка по клиентам (client=null — «без клиента»), неоплаченные счета за любой месяц (open_invoices) и сумма ожидаемых оплат (open_income_cents). Суммы — в центах.",
       inputSchema: {
-        mode: z.enum(["month", "year"]).optional().describe("Период: месяц или год (по умолчанию месяц)"),
+        mode: z.enum(["month", "year"]).optional().describe("Период: месяц или год (по умолчанию месяц); для business — только месяц"),
         period: z.string().optional().describe("YYYY-MM (месяц) или YYYY (год); по умолчанию текущий"),
+        scope: z.enum(["personal", "business"]).optional().describe("Контур: personal — семья (по умолчанию), business — бизнес"),
       },
     },
     async (args) => ok(await core.get(`/api/money/stats${query(args)}`)),
