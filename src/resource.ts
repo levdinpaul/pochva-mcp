@@ -47,13 +47,27 @@ function getJwks(): RemoteJwks {
   return jwks;
 }
 
+/**
+ * Какой iss ждать: заявленный в токене, если он в списке GW.issuers, иначе основной (verifyRs256 откажет «iss»).
+ * Подпись, aud, typ, exp проверяются как раньше; при пустом VESTORA_ID_ISSUERS список = [основной].
+ */
+export function expectedIssuer(token: string, issuers: readonly string[] = GW.issuers): string {
+  try {
+    const iss = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"))?.iss;
+    if (typeof iss === "string" && issuers.includes(iss)) return iss;
+  } catch {
+    /* битый токен — verifyRs256 вернёт malformed */
+  }
+  return GW.issuer;
+}
+
 export type AuthResult = { ok: true; principal: Principal } | { ok: false; reason: string; hadToken: boolean };
 
 /** Проверка `Authorization: Bearer <access-токен Vestora ID>`: подпись, iss, aud=resource, typ=at+jwt, exp, scope. */
 export async function authenticate(header: string | undefined): Promise<AuthResult> {
   if (!header || !/^Bearer\s+\S+$/i.test(header)) return { ok: false, reason: "no_token", hadToken: false };
   const token = header.replace(/^Bearer\s+/i, "").trim();
-  const r = await verifyRs256(token, { issuer: GW.issuer, audience: GW.resource, typ: "at+jwt", jwks: getJwks() });
+  const r = await verifyRs256(token, { issuer: expectedIssuer(token), audience: GW.resource, typ: "at+jwt", jwks: getJwks() });
   if (!r.ok) return { ok: false, reason: r.reason, hadToken: true };
   const c = r.claims;
   if (typeof c.gid !== "string" || !c.gid) return { ok: false, reason: "gid", hadToken: true };

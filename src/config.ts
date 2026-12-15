@@ -21,6 +21,12 @@ function reqGateway(name: string): string {
 }
 const trimSlash = (u: string): string => u.replace(/\/+$/, "");
 
+/** Основной issuer первым, затем уникальные непустые из списка через запятую (без завершающего /). */
+export function issuerList(primary: string, raw: string | undefined): string[] {
+  const extra = (raw ?? "").split(",").map((s) => trimSlash(s.trim())).filter(Boolean);
+  return [...new Set([primary, ...extra])];
+}
+
 function num(name: string, def: number): number {
   const v = process.env[name];
   if (!v) return def;
@@ -71,6 +77,9 @@ export const CONFIG = {
 export const GW = {
   // Издатель и ресурс access-токенов Vestora ID (claims iss / aud).
   issuer: trimSlash(process.env.VESTORA_ISSUER ?? "https://vestoralife.de"),
+  // Все допустимые iss access-токенов: основной + VESTORA_ID_ISSUERS (через запятую; перенос на innovatoor.de).
+  // Пусто/не задано — только основной (прежнее поведение). Основной в PRM и discovery не меняется.
+  issuers: issuerList(trimSlash(process.env.VESTORA_ISSUER ?? "https://vestoralife.de"), process.env.VESTORA_ID_ISSUERS),
   resource: process.env.VESTORA_MCP_RESOURCE ?? "https://vestoralife.de/mcp",
   // JWKS ядра (внутри docker-сети) и endpoint token exchange.
   jwksUrl: process.env.VESTORA_JWKS_URL ?? "http://opora-core:3000/oidc/jwks",
