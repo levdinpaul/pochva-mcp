@@ -44,6 +44,7 @@ networks:
 #      MCP_WEBSITE_URL: https://innovatoor.de
 #      MCP_ICONS: https://innovatoor.de/icon-512x512.png,https://innovatoor.de/icon-192x192.png
 #      OPORA_CONNECT_URL: https://innovatoor.de/konto/products
+#      KONTO_CONNECT_URL: https://innovatoor.de/konto/products
 #      FITHILF_CONNECT_URL: https://fithilf.innovatoor.de/auth/vestora
 #    networks: [opora-network, vl-network]
 #

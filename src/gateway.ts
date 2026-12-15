@@ -19,6 +19,7 @@ import {
 } from "./downstream.js";
 import { APPS, type AppName, type Principal, scopesOf } from "./resource.js";
 import { STEP_UP_LOCAL_TOOLS, registerTools, toolMeta } from "./tools.js";
+import { STEP_UP_KONTO_TOOLS, isKontoTool, kontoToolMeta, registerKontoTools } from "./kontoTools.js";
 import { goalSourcesFromScopes } from "./goalsTools.js";
 
 /**
@@ -72,6 +73,7 @@ export function errResult(code: string, data: Record<string, unknown> = {}): Too
 
 const DEFAULT_CONNECT: Record<AppName, string> = Object.fromEntries([
   ["opora", GW.oporaConnectUrl],
+  ["konto", GW.kontoConnectUrl],
   ...GW.downstream.filter((d) => d.connectUrl).map((d) => [d.name, d.connectUrl as string]),
 ]);
 
@@ -89,6 +91,8 @@ export function toErrorResult(e: unknown, app: AppName): ToolResult {
     if (e.code === "invalid_grant" || e.code === "invalid_token") return errResult("invalid_grant");
     if (e.code === "invalid_scope" || e.code === "insufficient_scope") return errResult("insufficient_scope");
     if (e.code.startsWith("confirmation_")) return errResult(e.code);
+    // оплата/пробный период (MCP_REQUIRE_ENTITLEMENT в ядре, innovatoor.de/app/mcp): продукт не включён → ссылка в кабинет
+    if (e.code === "product_not_enabled") return errResult("product_not_enabled", { connect_url: GW.kontoConnectUrl });
     if (e.code === "exchange_unavailable") return errResult("app_unavailable");
     return errResult("exchange_failed", { message: "Не удалось получить доступ к приложению (ошибка шлюза)." });
   }
@@ -109,6 +113,8 @@ export function toErrorResult(e: unknown, app: AppName): ToolResult {
 
 interface Collected {
   name: string;
+  /** Группа: opora или konto — какой audience обменивать и какие scope проверять. */
+  app?: "opora" | "konto";
   config: { title?: string; description?: string; inputSchema?: Record<string, z.ZodTypeAny>; annotations?: Record<string, unknown> };
   handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>;
 }
@@ -125,10 +131,21 @@ function collectLocal(p: Principal, client: ReturnType<typeof createCoreClient>)
   return reg;
 }
 
-function localCore(p: Principal, deps: GatewayDeps, stepUp?: { confirmationId: string; operationHash: string }) {
+/** Локальные инструменты группы konto (кабинет Innovatoor, задача 9691): клиент ядра с токеном aud=konto. */
+function collectKonto(client: ReturnType<typeof createCoreClient>): Map<string, Collected> {
+  const reg = new Map<string, Collected>();
+  registerKontoTools({ registerTool: ((name: string, config: Collected["config"], handler: Collected["handler"]) => void reg.set(name, { name, app: "konto", config, handler })) as never }, client);
+  return reg;
+}
+
+/** Метаданные локального инструмента: konto_* — kontoTools, остальное (opora_*) — tools.ts. */
+const metaOf = (name: string): { scopes: string[] } => (isKontoTool(name) ? kontoToolMeta(name) : toolMeta(name));
+const isStepUpLocal = (name: string): boolean => STEP_UP_LOCAL_TOOLS.has(name) || STEP_UP_KONTO_TOOLS.has(name);
+
+function localCore(p: Principal, deps: GatewayDeps, stepUp?: { confirmationId: string; operationHash: string }, app: "opora" | "konto" = "opora") {
   return createCoreClient({
     baseUrl: CONFIG.coreBaseUrl,
-    token: (fresh) => deps.exchange.token({ principal: p, app: "opora", fresh: Boolean(fresh), stepUp }),
+    token: (fresh) => deps.exchange.token({ principal: p, app, fresh: Boolean(fresh), stepUp }),
     retryOn401: !stepUp,
   });
 }
@@ -180,6 +197,7 @@ export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typ
   const server = new Server({ name: GW.serverName, title: GW.serverTitle, version: "0.3.0", websiteUrl: GW.websiteUrl, icons: GW.icons }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS_TEXT });
   // Группа opora выключена (MCP_GROUPS) — локальных инструментов нет.
   const local = GW.groups.includes("opora") ? collectLocal(p, localCore(p, deps)) : new Map<string, Collected>();
+  if (GW.groups.includes("konto")) for (const [k, v] of collectKonto(localCore(p, deps, undefined, "konto"))) local.set(k, v);
 
   const downstreamTools = async (app: DownstreamApp): Promise<ToolDef[]> => {
     const scopes = scopesOf(p, app);
@@ -198,9 +216,9 @@ export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typ
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const tools: ToolDef[] = [];
     for (const t of local.values()) {
-      const m = toolMeta(t.name);
+      const m = metaOf(t.name);
       if (!hasScopes(p, m.scopes)) continue;
-      const stepUp = STEP_UP_LOCAL_TOOLS.has(t.name);
+      const stepUp = isStepUpLocal(t.name);
       const schema = jsonSchemaOf(t.config.inputSchema ?? {});
       tools.push({
         name: t.name,
@@ -220,7 +238,7 @@ export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typ
     const app = appOfTool(name);
     if (!app) return errResult("unknown_tool", { message: `Неизвестный инструмент ${name}` }) as never;
     try {
-      const out = app === "opora" ? await callLocal(p, deps, local, name, args, fetchFn) : await callDownstream(p, deps, app, name, args, fetchFn);
+      const out = app === "opora" || app === "konto" ? await callLocal(p, deps, local, name, args, fetchFn) : await callDownstream(p, deps, app, name, args, fetchFn);
       return out as never;
     } catch (e) {
       return toErrorResult(e, app) as never;
@@ -240,10 +258,10 @@ async function stepUpGate(p: Principal, tool: string, args: Record<string, unkno
 async function callLocal(p: Principal, deps: GatewayDeps, local: Map<string, Collected>, name: string, args: Record<string, unknown>, fetchFn: typeof fetch): Promise<ToolResult> {
   const t = local.get(name);
   if (!t) return errResult("unknown_tool", { message: `Неизвестный инструмент ${name}` });
-  const need = toolMeta(name).scopes;
+  const need = metaOf(name).scopes;
   if (!hasScopes(p, need)) return errResult("insufficient_scope", { required_scopes: need });
 
-  const stepUp = STEP_UP_LOCAL_TOOLS.has(name);
+  const stepUp = isStepUpLocal(name);
   const shape = { ...(t.config.inputSchema ?? {}), ...(stepUp ? STEP_UP_ARG : {}) };
   const parsed = z.object(shape).safeParse(args);
   if (!parsed.success) {
@@ -255,6 +273,7 @@ async function callLocal(p: Principal, deps: GatewayDeps, local: Map<string, Col
   const gate = await stepUpGate(p, name, args, fetchFn);
   if ("stop" in gate) return gate.stop;
   // Другой набор клиентов ядра: с step-up-токеном (одноразовое подтверждение гасится при обмене).
+  if (t.app === "konto") return collectKonto(localCore(p, deps, gate.cnf, "konto")).get(name)!.handler(handlerArgs, {});
   const reg = new Map<string, Collected>();
   registerTools({ registerTool: ((n: string, c: Collected["config"], h: Collected["handler"]) => void reg.set(n, { name: n, config: c, handler: h })) as never }, { client: localCore(p, deps, gate.cnf), withMeta: true, goalSources: goalSourcesFromScopes(p.scopes) });
   return reg.get(name)!.handler(handlerArgs, {});
@@ -281,8 +300,8 @@ export async function preflight(p: Principal, body: unknown, deps: GatewayDeps):
   if (!m || Array.isArray(body) || m.method !== "tools/call" || typeof m.params?.name !== "string") return null;
   const name = m.params.name;
   const app = appOfTool(name);
-  if (!app || STEP_UP_LOCAL_TOOLS.has(name) || STEP_UP_DOWNSTREAM_TOOLS.has(name)) return null;
-  if (app === "opora" && (toolMeta(name).scopes.length === 0 || !hasScopes(p, toolMeta(name).scopes))) return null;
+  if (!app || isStepUpLocal(name) || STEP_UP_DOWNSTREAM_TOOLS.has(name)) return null;
+  if ((app === "opora" || app === "konto") && (metaOf(name).scopes.length === 0 || !hasScopes(p, metaOf(name).scopes))) return null;
   if (scopesOf(p, app).length === 0) return null;
   try {
     await deps.exchange.token({ principal: p, app });

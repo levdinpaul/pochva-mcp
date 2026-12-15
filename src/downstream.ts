@@ -45,6 +45,7 @@ export const STEP_UP_DOWNSTREAM_TOOLS: ReadonlySet<string> = new Set(GW.downstre
  */
 export function appOfTool(name: string, groups: readonly string[] = GW.groups, defs = GW.downstream): AppName | null {
   if (name.startsWith("opora_")) return groups.includes("opora") ? "opora" : null;
+  if (name.startsWith("konto_")) return groups.includes("konto") ? "konto" : null;
   const d = defs.find((x) => groups.includes(x.name) && x.toolPrefixes.some((p) => name.startsWith(p)));
   return d ? d.name : null;
 }

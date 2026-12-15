@@ -51,7 +51,7 @@ const CATALOG = [
 ];
 const st = {
   exchanges: [], revoked: new Set(), narrowed: new Map(), confirmations: new Map(), unlinked: new Set(),
-  strictJti: new Set(), seenJti: new Set(), lastFitHost: null, leaked: [],
+  strictJti: new Set(), seenJti: new Set(), lastFitHost: null, leaked: [], noProduct: new Set(), kontoCalls: [],
 };
 const readBody = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
 const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
@@ -76,12 +76,13 @@ function exchange(form, res) {
   const [h, p, s] = subj.split(".");
   if (!cryptoVerify("RSA-SHA256", Buffer.from(`${h}.${p}`), good.publicKey, Buffer.from(s, "base64url"))) return send(res, 400, { error: "invalid_grant" });
   const c = decode(subj);
-  if (![RESOURCE, "https://innovatoor.de/mcp"].includes(c.aud) || c.exp < now()) return send(res, 400, { error: "invalid_grant" });
+  if (![RESOURCE, "https://innovatoor.de/mcp", "https://innovatoor.de/app/mcp"].includes(c.aud) || c.exp < now()) return send(res, 400, { error: "invalid_grant" });
   if (st.revoked.has(c.gid)) return send(res, 400, { error: "invalid_grant" });
   const grant = st.narrowed.get(c.gid) ?? c.scope.split(" ");
   const want = form.get("scope").split(" ");
   if (!want.every((x) => grant.includes(x))) return send(res, 400, { error: "invalid_scope" });
   const aud = form.get("audience");
+  if (st.noProduct.has(c.sub) && aud === "fithilf") return send(res, 403, { error: "product_not_enabled" });
   const extra = {};
   const cid = form.get("confirmation_id");
   if (cid) {
@@ -91,7 +92,7 @@ function exchange(form, res) {
     cf.used = true;
     extra.cnf_op = cf.hash;
   }
-  const prefix = { opora: "opora:", fithilf: "fit:", lingua: "lingua:" }[aud];
+  const prefix = { opora: "opora:", fithilf: "fit:", lingua: "lingua:", konto: "konto:" }[aud];
   const claims = {
     iss: ISSUER, sub: c.sub, aud, scope: want.map((x) => x.slice(prefix.length)).join(" "), gid: c.gid, client_id: c.client_id,
     client_name: "Test", act: { sub: "vestora-mcp-gw" }, jti: randomUUID(), iat: now(), exp: now() + 60, ...extra,
@@ -148,6 +149,14 @@ const stack = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/mcp/gw") return rpcApp("fithilf", req, res, body);
   if (url.pathname === "/api/internal/mcp") return rpcApp("lingua", req, res, body);
+  if (url.pathname === "/api/internal/konto-mcp") {
+    const c = verifyGw(req, "konto");
+    if (!c) return send(res, 401, { error: "unauthorized" });
+    const b = JSON.parse(body);
+    st.kontoCalls.push({ tool: b.tool, args: b.args, scope: c.scope, cnf: c.cnf_op ?? null, sub: c.sub });
+    if (["konto_app_revoke", "konto_admin_entitlement_set"].includes(b.tool) && c.cnf_op !== opHash(c.gid, c.sub, b.tool, b.args)) return send(res, 403, { error: "confirmation_required" });
+    return send(res, 200, { ok: true, tool: b.tool, scope: c.scope });
+  }
   if (url.pathname.startsWith("/api/")) {
     const c = verifyGw(req, "opora");
     if (!c) return send(res, 401, { error: "unauthorized" });
@@ -568,4 +577,109 @@ test("vestoralife: MCP_NOTICE ставится в начало инструкц�
   const r = await post(g.url, at({ scope: "opora:read" }), "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } });
   assert.match(r.json.result.instructions, /^ВАЖНО: Опора и FitHilf переехали: подключите https:\/\/innovatoor\.de\/mcp\n\nVestora MCP — единый вход/);
   assert.equal(r.json.result.serverInfo.name, "vestora-mcp");
+});
+
+// ── группа konto и пользовательский /app/mcp (задача 9691) ────────────────────────────────────────────────
+const APP_RES = "https://innovatoor.de/app/mcp";
+let kontoGw, appGw;
+const owner = (over = {}) => at({ iss: "https://innovatoor.de", aud: INNO_RES, sub: "user-owner", ...over });
+async function kontoStart() {
+  kontoGw ??= await startGw(18890, {
+    MCP_GROUPS: "opora,fithilf,lingua,konto",
+    VESTORA_ISSUER: "https://innovatoor.de", VESTORA_ID_ISSUERS: `https://innovatoor.de,${ISSUER}`,
+    VESTORA_MCP_RESOURCE: INNO_RES, VESTORA_PRM_URL: INNO_PRM, MCP_SERVER_NAME: "innovatoor-mcp", MCP_SERVER_TITLE: "Innovatoor",
+  });
+  return kontoGw;
+}
+async function appStart() {
+  appGw ??= await startGw(18891, {
+    MCP_GROUPS: "opora,fithilf",
+    VESTORA_ISSUER: "https://innovatoor.de", VESTORA_ID_ISSUERS: `https://innovatoor.de,${ISSUER}`,
+    VESTORA_MCP_RESOURCE: APP_RES, VESTORA_PRM_URL: "https://innovatoor.de/.well-known/oauth-protected-resource/app/mcp",
+    MCP_SERVER_NAME: "innovatoor-app-mcp", MCP_SERVER_TITLE: "Innovatoor", KONTO_CONNECT_URL: "https://innovatoor.de/konto/products", FITHILF_CONNECT_URL: "https://fithilf.innovatoor.de/auth/vestora",
+  });
+  return appGw;
+}
+const namesOf = async (g, tok) => (await post(g.url, tok, "tools/list", {})).json.result.tools.map((t) => t.name);
+
+test("konto: PRM содержит konto:*; tools/list по scope — read без admin/write; admin только со scope admin; всё konto_* + opora/fit/lingua", async () => {
+  const g = await kontoStart();
+  const prm = await (await fetch(`${g.url}/.well-known/oauth-protected-resource/mcp`)).json();
+  for (const sc of ["konto:read", "konto:write", "konto:admin", "opora:read", "lingua:read"]) assert.ok(prm.scopes_supported.includes(sc), sc);
+  const rd = await namesOf(g, owner({ scope: "opora:read konto:read" }));
+  assert.deepEqual(rd.filter((n) => n.startsWith("konto_")).sort(), ["konto_apps_list", "konto_products_list", "konto_profile_get", "konto_sessions_list"]);
+  const all = await namesOf(g, owner({ scope: "opora:read fit:workouts:read lingua:read konto:read konto:write konto:admin" }));
+  assert.equal(all.filter((n) => n.startsWith("konto_")).length, 9);
+  assert.ok(all.some((n) => n.startsWith("opora_")) && all.some((n) => n.startsWith("fithilf_")) && all.some((n) => n.startsWith("lingua_")));
+  assert.ok(!all.some((n) => n.startsWith("bridge_") || n.startsWith("leads_")), "bridge/leads подключает 9688");
+});
+
+test("konto: вызов идёт обменом audience=konto и POST /api/internal/konto-mcp; без scope — insufficient_scope", async () => {
+  const g = await kontoStart();
+  reset();
+  st.kontoCalls.length = 0;
+  const tok = owner({ scope: "konto:read" });
+  const r = (await post(g.url, tok, "tools/call", { name: "konto_profile_get", arguments: {} })).json.result;
+  assert.equal(r.isError, undefined);
+  assert.deepEqual(textOf(r), { ok: true, tool: "konto_profile_get", scope: "read" });
+  assert.deepEqual(st.exchanges.map((e) => e.aud), ["konto"]);
+  assert.equal(st.kontoCalls[0].tool, "konto_profile_get");
+  const bad = (await post(g.url, tok, "tools/call", { name: "konto_admin_stats", arguments: {} })).json.result;
+  assert.equal(bad.structuredContent.error, "insufficient_scope");
+  assert.deepEqual(bad.structuredContent.required_scopes, ["konto:admin"]);
+  assert.equal(st.kontoCalls.length, 1, "в ядро запрос не ушёл");
+});
+
+test("konto: step-up — konto_admin_entitlement_set без confirmation_id → confirmation_required; после подтверждения тот же вызов проходит, чужие аргументы — mismatch", async () => {
+  const g = await kontoStart();
+  reset();
+  st.kontoCalls.length = 0;
+  const tok = owner({ scope: "konto:admin", gid: "grant-owner-1" });
+  const args = { user_id: "11111111-1111-4111-8111-111111111111", product: "lingua", plan: "trial", days: 14 };
+  const r1 = (await post(g.url, tok, "tools/call", { name: "konto_admin_entitlement_set", arguments: args })).json.result;
+  assert.equal(r1.structuredContent.error, "confirmation_required");
+  assert.match(r1.structuredContent.confirm_url, /\/konto\/confirm\/cf-/);
+  assert.equal(st.kontoCalls.length, 0, "до подтверждения в ядро не ходили");
+  st.confirmations.get(r1.structuredContent.confirmation_id).approved = true;
+  const r2 = (await post(g.url, tok, "tools/call", { name: "konto_admin_entitlement_set", arguments: { ...args, confirmation_id: r1.structuredContent.confirmation_id } })).json.result;
+  assert.equal(r2.isError, undefined, JSON.stringify(r2));
+  assert.equal(st.kontoCalls[0].cnf, opHash("grant-owner-1", "user-owner", "konto_admin_entitlement_set", args));
+  // тот же id с другими аргументами — mismatch (подтверждение одноразовое и привязано к хешу)
+  const r3 = (await post(g.url, tok, "tools/call", { name: "konto_admin_entitlement_set", arguments: { ...args, days: 3650, confirmation_id: r1.structuredContent.confirmation_id } })).json.result;
+  assert.ok(["confirmation_mismatch", "confirmation_required"].includes(r3.structuredContent.error), JSON.stringify(r3));
+});
+
+test("konto: по умолчанию (MCP_GROUPS пуст, vestoralife.de/mcp) группы konto нет ни в PRM, ни в tools, ни в вызовах", async () => {
+  const prm = await (await fetch(`${gw.url}/.well-known/oauth-protected-resource`)).json();
+  assert.ok(!prm.scopes_supported.some((s) => s.startsWith("konto:")));
+  const tok = at({ scope: "opora:read konto:read konto:admin" });
+  assert.ok(!(await list(tok)).some((n) => n.startsWith("konto_")));
+  const r = await call(tok, "konto_admin_stats", {});
+  assert.equal(r.structuredContent.error, "unknown_tool");
+});
+
+test("/app/mcp: PRM по /.well-known/oauth-protected-resource/app/mcp; только opora+fithilf; konto_* неизвестен; product_not_enabled → connect_url", async () => {
+  const g = await appStart();
+  const r0 = await post(g.url, null, "initialize", {});
+  assert.equal(r0.status, 401);
+  assert.equal(r0.headers.get("www-authenticate"), 'Bearer resource_metadata="https://innovatoor.de/.well-known/oauth-protected-resource/app/mcp"');
+  const prm = await (await fetch(`${g.url}/.well-known/oauth-protected-resource/app/mcp`)).json();
+  assert.equal(prm.resource, APP_RES);
+  assert.ok(prm.scopes_supported.includes("opora:read") && !prm.scopes_supported.some((s) => s.startsWith("lingua:") || s.startsWith("konto:")));
+  const tok = at({ aud: APP_RES, iss: "https://innovatoor.de", sub: "user-app", scope: "opora:read fit:workouts:read konto:read lingua:read" });
+  const names = await namesOf(g, tok);
+  assert.ok(names.some((n) => n.startsWith("opora_")) && names.some((n) => n.startsWith("fithilf_")));
+  assert.ok(!names.some((n) => n.startsWith("konto_") || n.startsWith("lingua_")));
+  assert.equal((await post(g.url, tok, "tools/call", { name: "konto_profile_get", arguments: {} })).json.result.structuredContent.error, "unknown_tool");
+  // токен админского ресурса не подходит (aud)
+  assert.equal((await post(g.url, owner({ scope: "opora:read" }), "tools/list", {})).status, 401);
+  // ядро отказало обмену: продукт не включён (MCP_REQUIRE_ENTITLEMENT)
+  reset();
+  const tok2 = at({ aud: APP_RES, iss: "https://innovatoor.de", sub: "user-app2", scope: "opora:read fit:workouts:read" }); // свежий gid — без кэша обмена
+  st.noProduct.add("user-app2");
+  const e = (await post(g.url, tok2, "tools/call", { name: "fithilf_week_plan", arguments: {} })).json.result;
+  assert.equal(e.isError, true);
+  assert.equal(e.structuredContent.error, "product_not_enabled");
+  assert.equal(e.structuredContent.connect_url, "https://innovatoor.de/konto/products", "ссылка в кабинет, а не в приложение");
+  st.noProduct.clear();
 });

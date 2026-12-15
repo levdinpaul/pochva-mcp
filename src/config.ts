@@ -143,7 +143,7 @@ export function downstreamDefs(env: NodeJS.ProcessEnv = process.env): Downstream
       connectUrl: typeof e?.connectUrl === "string" ? e.connectUrl : undefined,
       stepUpTools: strs(e?.stepUpTools),
     };
-    if (!/^[a-z][a-z0-9_-]*$/.test(d.name) || d.name === "opora" || !/^https?:\/\//.test(d.url) || !d.aud || d.toolPrefixes.length === 0 || !d.scopePrefix.endsWith(":")) {
+    if (!/^[a-z][a-z0-9_-]*$/.test(d.name) || d.name === "opora" || d.name === "konto" || !/^https?:\/\//.test(d.url) || !d.aud || d.toolPrefixes.length === 0 || !d.scopePrefix.endsWith(":")) {
       throw new Error(`MCP_DOWNSTREAM_EXTRA: неполная группа «${d.name}» (нужны name, url, aud, toolPrefixes, scopePrefix с «:»)`);
     }
     if (d.toolPrefixes.some((p) => p === "opora_")) throw new Error(`MCP_DOWNSTREAM_EXTRA: префикс opora_ занят локальной группой`);
@@ -152,17 +152,23 @@ export function downstreamDefs(env: NodeJS.ProcessEnv = process.env): Downstream
   return [...out.values()];
 }
 
-/** MCP_GROUPS (через запятую): включённые группы. Пусто — opora + все downstream (прежнее поведение). Неизвестная → ошибка старта. */
-export function parseGroups(raw: string | undefined, known: readonly string[]): string[] {
+/**
+ * MCP_GROUPS (через запятую): включённые группы. Пусто — opora + все downstream (прежнее поведение). Неизвестная → ошибка старта.
+ * `known` — допустимые имена; `defaults` — что включено при пустом MCP_GROUPS (по умолчанию = known). Локальная группа konto
+ * (кабинет Innovatoor, задача 9691) в умолчания НЕ входит: только явным MCP_GROUPS=…,konto.
+ */
+export function parseGroups(raw: string | undefined, known: readonly string[], defaults: readonly string[] = known): string[] {
   const list = [...new Set((raw ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))];
-  if (list.length === 0) return [...known];
+  if (list.length === 0) return [...defaults];
   const bad = list.filter((g) => !known.includes(g));
   if (bad.length) throw new Error(`MCP_GROUPS: неизвестные группы ${bad.join(", ")} (известны: ${known.join(", ")})`);
   return list;
 }
 
 const DOWNSTREAM_ALL = downstreamDefs();
-const GROUPS = parseGroups(process.env.MCP_GROUPS, ["opora", ...DOWNSTREAM_ALL.map((d) => d.name)]);
+/** Локальные группы шлюза (инструменты внутри самого шлюза, без downstream): opora, konto (только явно). */
+export const LOCAL_GROUPS = ["opora", "konto"] as const;
+const GROUPS = parseGroups(process.env.MCP_GROUPS, [...LOCAL_GROUPS, ...DOWNSTREAM_ALL.map((d) => d.name)], ["opora", ...DOWNSTREAM_ALL.map((d) => d.name)]);
 
 /** Иконки сервера: MCP_ICONS — URL через запятую (размер берётся из имени «…-512.png»); по умолчанию иконки Опоры. */
 function icons(raw: string | undefined): Array<{ src: string; mimeType: string; sizes: string[] }> {
@@ -206,6 +212,8 @@ export const GW = {
   // Приложения (url/host/connect_url downstream-групп) — в GW.downstream (downstreamDefs).
   // connect_url Опоры по умолчанию для account_not_linked / product_not_enabled.
   oporaConnectUrl: process.env.OPORA_CONNECT_URL ?? "https://vestoralife.de/konto/products",
+  // connect_url для product_not_enabled (MCP_REQUIRE_ENTITLEMENT в ядре): кабинет пользователя; по умолчанию как у Опоры.
+  kontoConnectUrl: process.env.KONTO_CONNECT_URL ?? process.env.OPORA_CONNECT_URL ?? "https://vestoralife.de/konto/products",
   // Кэши: результат token exchange (сек, 0 = выключен) и tools/list приложений (сек).
   exchangeCacheSec: num("VESTORA_EXCHANGE_CACHE_SEC", 45),
   toolsCacheSec: num("VESTORA_TOOLS_CACHE_SEC", 600),

@@ -75,8 +75,15 @@ export const INSTRUCTIONS = `Опора — личный планировщик 
 ОТВЕТ ПОЛЬЗОВАТЕЛЮ
 - Коротко: что создано/изменено, на когда, чьё (личное/семейное, кому назначено), какая сфера. При status=conflict/exists/error — прямо скажите об этом.`;
 
+/** Правила группы konto (задача 9691). */
+export const KONTO_INSTRUCTIONS = `Кабинет Innovatoor: профиль, продукты (opora, fit, lingua), подключённые приложения, сессии. Админ-инструменты (konto_admin_*) работают только у владельца.
+- Чтение: konto_profile_get, konto_products_list, konto_apps_list, konto_sessions_list. Не показывайте и не выдумывайте токены, пароли, хэши — их нет в ответах.
+- konto_app_revoke и konto_admin_entitlement_set требуют подтверждения человеком: покажите confirm_url, после подтверждения повторите ТОТ ЖЕ вызов с confirmation_id.
+- Подарок/пробный период: plan=gift (days не задан — бессрочно) или plan=trial (days обязателен); active=false отключает право. Сначала найдите пользователя: konto_admin_users_list → konto_admin_user_get.
+- Статистика кабинета — konto_admin_stats. Числа берите из ответа, не оценивайте.`;
+
 /** Подписи групп в шапке инструкции шлюза. Неизвестная группа (bridge и т.п.) — «имя (имя_*)». */
-const GROUP_LABEL: Record<string, string> = { opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)" };
+const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Innovatoor (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)" };
 
 /**
  * Инструкция шлюза (initialize.instructions в MCP_MODE=gateway): пометка (MCP_NOTICE) + каркас по включённым группам
@@ -94,7 +101,8 @@ export function gatewayInstructions(o: { title: string; groups: readonly string[
 - product_not_enabled — продукт не включён у пользователя: connect_url ведёт в настройки продуктов.
 Не обходите отказы и не выдумывайте id: берите их из результатов чтения.`;
   const notice = o.notice ? `ВАЖНО: ${o.notice}\n\n` : "";
-  return `${notice}${head}${o.groups.includes("opora") ? `\n\n--- ОПОРА ---\n${INSTRUCTIONS}` : ""}`;
+  const konto = o.groups.includes("konto") ? `\n\n--- КАБИНЕТ INNOVATOOR (konto_*) ---\n${KONTO_INSTRUCTIONS}` : "";
+  return `${notice}${head}${o.groups.includes("opora") ? `\n\n--- ОПОРА ---\n${INSTRUCTIONS}` : ""}${konto}`;
 }
 
 /** Прежняя инструкция шлюза Vestora (все три группы, без пометки) — для совместимости и тестов. */

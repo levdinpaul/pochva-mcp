@@ -26,15 +26,20 @@ export interface AppDef {
 }
 
 /** Реестр: opora + включённые downstream-группы (выключенная группа → scopesOf пусто, инструменты не видны). */
-export function buildApps(defs: readonly DownstreamGroupDef[]): Record<AppName, AppDef> {
+export function buildApps(defs: readonly DownstreamGroupDef[], groups: readonly string[] = []): Record<AppName, AppDef> {
   const out: Record<AppName, AppDef> = { opora: { prefix: "opora:", aud: "opora" } };
+  // konto — локальная группа кабинета (задача 9691): инструменты konto_* внутри шлюза, данные — через API ядра (aud=konto)
+  if (groups.includes("konto")) out.konto = { prefix: "konto:", aud: "konto" };
   for (const d of defs) out[d.name] = { prefix: d.scopePrefix, aud: d.aud, downstream: d };
   return out;
 }
-export const APPS: Record<AppName, AppDef> = buildApps(GW.downstream);
+export const APPS: Record<AppName, AppDef> = buildApps(GW.downstream, GW.groups);
 
-/** Каталог шлюза: базовый + scope дополнительных групп (MCP_DOWNSTREAM_EXTRA). */
-export const SCOPE_CATALOG: readonly string[] = [...new Set([...BASE_CATALOG, ...GW.downstream.flatMap((d) => d.scopes ?? [])])];
+/** Scope локальной группы konto (задача 9691): konto:admin — только владелец (ядро проверяет ещё раз). */
+export const KONTO_SCOPES: readonly string[] = ["konto:read", "konto:write", "konto:admin"];
+
+/** Каталог шлюза: базовый + scope дополнительных групп (MCP_DOWNSTREAM_EXTRA) + konto, если группа включена. */
+export const SCOPE_CATALOG: readonly string[] = [...new Set([...BASE_CATALOG, ...(GW.groups.includes("konto") ? KONTO_SCOPES : []), ...GW.downstream.flatMap((d) => d.scopes ?? [])])];
 
 /** Scope включённых групп (для PRM scopes_supported): innovatoor.de/mcp без lingua:*. */
 export function enabledScopes(groups: readonly string[] = GW.groups, apps: Record<AppName, AppDef> = APPS, catalog: readonly string[] = SCOPE_CATALOG): string[] {
@@ -136,4 +141,5 @@ export function mountResourceMetadata(app: Express): void {
   };
   app.get("/.well-known/oauth-protected-resource", h);
   app.get("/.well-known/oauth-protected-resource/mcp", h);
+  app.get("/.well-known/oauth-protected-resource/app/mcp", h); // пользовательский MCP innovatoor.de/app/mcp (задача 9691)
 }
