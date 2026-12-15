@@ -76,7 +76,7 @@ function exchange(form, res) {
   const [h, p, s] = subj.split(".");
   if (!cryptoVerify("RSA-SHA256", Buffer.from(`${h}.${p}`), good.publicKey, Buffer.from(s, "base64url"))) return send(res, 400, { error: "invalid_grant" });
   const c = decode(subj);
-  if (c.aud !== RESOURCE || c.exp < now()) return send(res, 400, { error: "invalid_grant" });
+  if (![RESOURCE, "https://innovatoor.de/mcp"].includes(c.aud) || c.exp < now()) return send(res, 400, { error: "invalid_grant" });
   if (st.revoked.has(c.gid)) return send(res, 400, { error: "invalid_grant" });
   const grant = st.narrowed.get(c.gid) ?? c.scope.split(" ");
   const want = form.get("scope").split(" ");
@@ -491,5 +491,81 @@ test("в логах нет токенов и секрета клиента шл�
 test("initialize отдаёт инструкцию шлюза", async () => {
   const r = await post(gw.url, at({ scope: "opora:read" }), "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } });
   assert.match(r.json.result.instructions, /account_not_linked/);
+  assert.equal(r.json.result.serverInfo.name, "vestora-mcp");
+});
+
+// ── innovatoor-MCP (задача 9699): второй экземпляр того же образа, MCP_GROUPS=opora,fithilf ────────────────
+const INNO_RES = "https://innovatoor.de/mcp";
+const INNO_PRM = "https://innovatoor.de/.well-known/oauth-protected-resource/mcp";
+let inno;
+async function innoGw() {
+  inno ??= await startGw(18886, {
+    MCP_GROUPS: "opora,fithilf",
+    VESTORA_ISSUER: "https://innovatoor.de",
+    VESTORA_ID_ISSUERS: `https://innovatoor.de,${ISSUER}`,
+    VESTORA_MCP_RESOURCE: INNO_RES,
+    VESTORA_PRM_URL: INNO_PRM,
+    MCP_SERVER_NAME: "innovatoor-mcp",
+    MCP_SERVER_TITLE: "Innovatoor",
+    MCP_RESOURCE_NAME: "Innovatoor MCP",
+    MCP_WEBSITE_URL: "https://innovatoor.de",
+    MCP_ICONS: "https://innovatoor.de/icon-512.png,https://innovatoor.de/icon-192.png",
+  });
+  return inno;
+}
+const innoAt = (over = {}) => at({ iss: "https://innovatoor.de", aud: INNO_RES, ...over });
+
+test("innovatoor: 401 без токена → resource_metadata innovatoor.de/…/mcp; PRM без lingua", async () => {
+  const g = await innoGw();
+  const r = await post(g.url, null, "initialize", {});
+  assert.equal(r.status, 401);
+  assert.equal(r.headers.get("www-authenticate"), `Bearer resource_metadata="${INNO_PRM}"`);
+  const prm = await (await fetch(`${g.url}/.well-known/oauth-protected-resource/mcp`)).json();
+  assert.equal(prm.resource, INNO_RES);
+  assert.deepEqual(prm.authorization_servers, ["https://innovatoor.de"]);
+  assert.equal(prm.resource_name, "Innovatoor MCP");
+  assert.ok(prm.scopes_supported.includes("opora:read") && prm.scopes_supported.includes("fit:workouts:read"));
+  assert.ok(!prm.scopes_supported.some((s) => s.startsWith("lingua:")));
+});
+
+test("innovatoor: токен vestoralife.de/mcp не подходит (aud), токен innovatoor — подходит", async () => {
+  const g = await innoGw();
+  assert.equal((await post(g.url, at({ scope: "opora:read" }), "tools/list", {})).status, 401);
+  const ok = await post(g.url, innoAt({ scope: "opora:read" }), "tools/list", {});
+  assert.equal(ok.status, 200);
+});
+
+test("innovatoor: lingua_* не видны и не вызываются даже со scope lingua; opora/fithilf работают", async () => {
+  const g = await innoGw();
+  reset();
+  // iss vestoralife.de: допустим шлюзом (VESTORA_ID_ISSUERS), а фейковый AS теста меняет только его
+  const tok = at({ aud: INNO_RES, sub: "user-inno", scope: "opora:read fit:workouts:read lingua:read" });
+  const names = (await post(g.url, tok, "tools/list", {})).json.result.tools.map((t) => t.name);
+  assert.ok(names.includes("opora_people"));
+  assert.ok(names.some((n) => n.startsWith("fithilf_")));
+  assert.ok(!names.some((n) => n.startsWith("lingua_")));
+  const r = (await post(g.url, tok, "tools/call", { name: "lingua_words_list", arguments: {} })).json.result;
+  assert.equal(r.isError, true);
+  assert.equal(r.structuredContent.error, "unknown_tool");
+});
+
+test("innovatoor: initialize — имя/иконки/websiteUrl из env, инструкция без Lingua", async () => {
+  const g = await innoGw();
+  const r = await post(g.url, innoAt({ scope: "opora:read" }), "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  const si = r.json.result.serverInfo;
+  assert.equal(si.name, "innovatoor-mcp");
+  assert.equal(si.title, "Innovatoor");
+  assert.equal(si.websiteUrl, "https://innovatoor.de");
+  assert.equal(si.icons[0].src, "https://innovatoor.de/icon-512.png");
+  assert.deepEqual(si.icons[0].sizes, ["512x512"]);
+  assert.match(r.json.result.instructions, /^Innovatoor MCP — единый вход/);
+  assert.ok(!r.json.result.instructions.includes("lingua_"));
+  assert.match(r.json.result.instructions, /--- ОПОРА ---/);
+});
+
+test("vestoralife: MCP_NOTICE ставится в начало инструкции, остальное прежнее", async () => {
+  const g = await startGw(18887, { MCP_NOTICE: "Опора и FitHilf переехали: подключите https://innovatoor.de/mcp" });
+  const r = await post(g.url, at({ scope: "opora:read" }), "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.match(r.json.result.instructions, /^ВАЖНО: Опора и FitHilf переехали: подключите https:\/\/innovatoor\.de\/mcp\n\nVestora MCP — единый вход/);
   assert.equal(r.json.result.serverInfo.name, "vestora-mcp");
 });

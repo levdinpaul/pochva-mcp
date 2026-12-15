@@ -106,7 +106,7 @@ export class ExchangeClient {
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
       subject_token: r.principal.rawToken,
       subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
-      audience: r.app,
+      audience: APPS[r.app]?.aud ?? r.app,
       scope: scopes.join(" "),
     });
     if (r.stepUp) {
@@ -148,7 +148,8 @@ export class ExchangeClient {
 
 /** Префикс scope → без префикса, если приложению нужно; здесь только для справки/тестов. */
 export function stripPrefix(scope: string, app: AppName): string {
-  return scope.startsWith(APPS[app].prefix) ? scope.slice(APPS[app].prefix.length) : scope;
+  const prefix = APPS[app]?.prefix;
+  return prefix && scope.startsWith(prefix) ? scope.slice(prefix.length) : scope;
 }
 
 /** Канонический JSON: ключи отсортированы рекурсивно (для operation_hash). */

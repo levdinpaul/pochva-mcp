@@ -16,6 +16,7 @@
 - Auth входа (Bearer владельца) -> `src/auth.ts`
 - OAuth для Claude-коннектора -> `src/oauth.ts`, `src/jwt.ts`
 - Конфиг/env-переменные -> `src/config.ts`, пример `.env.sample`
+- Группы шлюза (задача 9699): `MCP_GROUPS`, реестр downstream-групп `downstreamDefs` + `MCP_DOWNSTREAM_EXTRA` (url/aud/префиксы/scope) -> `src/config.ts`; витрина (имя/иконки/websiteUrl/`MCP_NOTICE`) -> `GW` в `src/config.ts`, `gatewayInstructions` в `src/instructions.ts`; второй экземпляр innovatoor-mcp -> `deploy/pochva-mcp.compose-snippet.yml`; тесты `src/groups.test.ts`, `test/gateway.test.mjs` (innovatoor)
 - Формы/лиды -> нет в проекте
 - Конфигуратор -> нет в проекте
 - Дизайн-токены/стили -> нет в проекте (только JSON API)

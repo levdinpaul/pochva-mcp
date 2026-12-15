@@ -75,16 +75,27 @@ export const INSTRUCTIONS = `Опора — личный планировщик 
 ОТВЕТ ПОЛЬЗОВАТЕЛЮ
 - Коротко: что создано/изменено, на когда, чьё (личное/семейное, кому назначено), какая сфера. При status=conflict/exists/error — прямо скажите об этом.`;
 
-/** Инструкция шлюза Vestora (initialize.instructions в MCP_MODE=gateway): общий каркас + правила Опоры. */
-export const GATEWAY_INSTRUCTIONS = `Vestora MCP — единый вход в приложения Vestora: Опора (инструменты opora_*), FitHilf (fithilf_*), Lingua (lingua_*). Видны только инструменты, на которые пользователь дал разрешение при подключении; список меняется, если он изменит разрешения.
+/** Подписи групп в шапке инструкции шлюза. Неизвестная группа (bridge и т.п.) — «имя (имя_*)». */
+const GROUP_LABEL: Record<string, string> = { opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)" };
+
+/**
+ * Инструкция шлюза (initialize.instructions в MCP_MODE=gateway): пометка (MCP_NOTICE) + каркас по включённым группам
+ * + правила Опоры (если группа opora включена). Для групп opora,fithilf,lingua без пометки — прежний текст байт-в-байт.
+ */
+export function gatewayInstructions(o: { title: string; groups: readonly string[]; notice?: string; prefixes?: Record<string, string[]> }): string {
+  const label = (g: string): string => GROUP_LABEL[g] ?? `${g} (${(o.prefixes?.[g] ?? [`${g}_`]).map((p) => `${p}*`).join(", ")})`;
+  const head = `${o.title} MCP — единый вход в приложения ${o.title}: ${o.groups.map(label).join(", ")}. Видны только инструменты, на которые пользователь дал разрешение при подключении; список меняется, если он изменит разрешения.
 
 ОШИБКИ ПРИЛОЖЕНИЙ (isError=true, structuredContent.error):
-- account_not_linked — у пользователя нет аккаунта в этом приложении: передайте ему connect_url, пусть один раз войдёт через Vestora, затем повторите.
+- account_not_linked — у пользователя нет аккаунта в этом приложении: передайте ему connect_url, пусть один раз войдёт через ${o.title}, затем повторите.
 - confirmation_required — опасное действие требует подтверждения человеком: покажите пользователю confirm_url, после его подтверждения повторите ТОТ ЖЕ вызов с теми же аргументами и confirmation_id. Менять аргументы после подтверждения нельзя (confirmation_mismatch).
-- insufficient_scope — разрешения не хватает: сообщите, что нужно расширить доступ в Vestora (Konto → Подключённые приложения).
+- insufficient_scope — разрешения не хватает: сообщите, что нужно расширить доступ в ${o.title} (Konto → Подключённые приложения).
 - invalid_grant — доступ отозван: попросите пользователя переподключить коннектор.
 - product_not_enabled — продукт не включён у пользователя: connect_url ведёт в настройки продуктов.
-Не обходите отказы и не выдумывайте id: берите их из результатов чтения.
+Не обходите отказы и не выдумывайте id: берите их из результатов чтения.`;
+  const notice = o.notice ? `ВАЖНО: ${o.notice}\n\n` : "";
+  return `${notice}${head}${o.groups.includes("opora") ? `\n\n--- ОПОРА ---\n${INSTRUCTIONS}` : ""}`;
+}
 
---- ОПОРА ---
-${INSTRUCTIONS}`;
+/** Прежняя инструкция шлюза Vestora (все три группы, без пометки) — для совместимости и тестов. */
+export const GATEWAY_INSTRUCTIONS = gatewayInstructions({ title: "Vestora", groups: ["opora", "fithilf", "lingua"] });

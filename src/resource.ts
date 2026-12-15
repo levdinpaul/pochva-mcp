@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { GW } from "./config.js";
+import { GW, type DownstreamGroupDef } from "./config.js";
 import { RemoteJwks, verifyRs256 } from "./jwt.js";
 
 /**
@@ -8,20 +8,39 @@ import { RemoteJwks, verifyRs256 } from "./jwt.js";
  */
 
 /** Копия каталога scope ядра (pochva-core `src/lib/mcp-scopes.ts`); тест сверяет с `scopes_supported` AS. */
-export const SCOPE_CATALOG: readonly string[] = [
+const BASE_CATALOG: readonly string[] = [
   "opora:read", "opora:write", "opora:delete",
   "fit:profile:read", "fit:workouts:read", "fit:health:read", "fit:workouts:write", "fit:plans:write",
   "fit:results:write", "fit:goals:write", "fit:data:delete", "fit:settings:write",
   "lingua:read", "lingua:write", "lingua:delete",
 ];
 
-export type AppName = "opora" | "fithilf" | "lingua";
-/** Префикс scope в токене пользователя и audience приложения. */
-export const APPS: Record<AppName, { prefix: string }> = {
-  opora: { prefix: "opora:" },
-  fithilf: { prefix: "fit:" },
-  lingua: { prefix: "lingua:" },
-};
+/** Группа шлюза: opora (локальные инструменты) или имя downstream-группы (fithilf, lingua, bridge…). */
+export type AppName = string;
+
+/** Реестр групп: префикс scope в токене пользователя и audience token exchange. */
+export interface AppDef {
+  prefix: string;
+  aud: string;
+  downstream?: DownstreamGroupDef;
+}
+
+/** Реестр: opora + включённые downstream-группы (выключенная группа → scopesOf пусто, инструменты не видны). */
+export function buildApps(defs: readonly DownstreamGroupDef[]): Record<AppName, AppDef> {
+  const out: Record<AppName, AppDef> = { opora: { prefix: "opora:", aud: "opora" } };
+  for (const d of defs) out[d.name] = { prefix: d.scopePrefix, aud: d.aud, downstream: d };
+  return out;
+}
+export const APPS: Record<AppName, AppDef> = buildApps(GW.downstream);
+
+/** Каталог шлюза: базовый + scope дополнительных групп (MCP_DOWNSTREAM_EXTRA). */
+export const SCOPE_CATALOG: readonly string[] = [...new Set([...BASE_CATALOG, ...GW.downstream.flatMap((d) => d.scopes ?? [])])];
+
+/** Scope включённых групп (для PRM scopes_supported): innovatoor.de/mcp без lingua:*. */
+export function enabledScopes(groups: readonly string[] = GW.groups, apps: Record<AppName, AppDef> = APPS, catalog: readonly string[] = SCOPE_CATALOG): string[] {
+  const prefixes = groups.map((g) => apps[g]?.prefix).filter((x): x is string => Boolean(x));
+  return catalog.filter((s) => prefixes.some((p) => s.startsWith(p)));
+}
 
 export interface Principal {
   sub: string;
@@ -35,7 +54,8 @@ export interface Principal {
 
 /** Scope токена, относящиеся к приложению (с префиксом, как в каталоге). */
 export function scopesOf(p: Pick<Principal, "scopes">, app: AppName): string[] {
-  return p.scopes.filter((s) => s.startsWith(APPS[app].prefix));
+  const prefix = APPS[app]?.prefix;
+  return prefix ? p.scopes.filter((s) => s.startsWith(prefix)) : [];
 }
 
 let jwks: RemoteJwks | null = null;
@@ -103,9 +123,9 @@ export function protectedResourceMetadata(): Record<string, unknown> {
   return {
     resource: GW.resource,
     authorization_servers: [GW.issuer],
-    scopes_supported: [...SCOPE_CATALOG],
+    scopes_supported: enabledScopes(),
     bearer_methods_supported: ["header"],
-    resource_name: "Vestora MCP",
+    resource_name: GW.resourceName,
   };
 }
 

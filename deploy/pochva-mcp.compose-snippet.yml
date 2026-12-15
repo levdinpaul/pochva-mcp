@@ -22,3 +22,32 @@ networks:
   vl-network:
     external: true
     name: vl-innovativbau_vl-network   # проверить точное имя: docker network ls | grep vl
+
+# ── innovatoor-MCP (задача 9699, перенос шаг 8 фаза 1) ─────────────────────────────────────────────────
+# Второй экземпляр ТОГО ЖЕ образа в gateway-режиме: https://innovatoor.de/mcp, только Опора + FitHilf.
+# Боевой блок — в pochva-core/docker-compose.yml (сервис innovatoor-mcp). Секреты шлюза — тот же .env.gateway
+# (служебный клиент gateway=true общий); environment ниже перекрывает несекретные значения из env_file.
+#  innovatoor-mcp:
+#    image: vestora-mcp:latest
+#    container_name: innovatoor-mcp
+#    env_file: [../pochva-mcp/.env.gateway]
+#    environment:
+#      MCP_MODE: gateway
+#      MCP_GROUPS: opora,fithilf
+#      VESTORA_ISSUER: https://innovatoor.de
+#      VESTORA_ID_ISSUERS: https://innovatoor.de,https://vestoralife.de
+#      VESTORA_MCP_RESOURCE: https://innovatoor.de/mcp
+#      VESTORA_PRM_URL: https://innovatoor.de/.well-known/oauth-protected-resource/mcp
+#      MCP_SERVER_NAME: innovatoor-mcp
+#      MCP_SERVER_TITLE: Innovatoor
+#      MCP_RESOURCE_NAME: Innovatoor MCP
+#      MCP_WEBSITE_URL: https://innovatoor.de
+#      MCP_ICONS: https://innovatoor.de/icon-512x512.png,https://innovatoor.de/icon-192x192.png
+#      OPORA_CONNECT_URL: https://innovatoor.de/konto/products
+#      FITHILF_CONNECT_URL: https://fithilf.innovatoor.de/auth/vestora
+#    networks: [opora-network, vl-network]
+#
+# Следующая группа (bridge) включается только конфигом, без правки шлюза:
+#      MCP_GROUPS: opora,fithilf,bridge
+#      MCP_DOWNSTREAM_EXTRA: '[{"name":"bridge","url":"http://innovatoor-bridge:8790/api/internal/mcp","aud":"bridge","toolPrefixes":["bridge_","project_","claude_"],"scopePrefix":"bridge:","scopes":["bridge:read","bridge:write","bridge:deploy"]}]'
+# (плюс в ядре: GW_AUDIENCES += bridge, группа bridge в MCP_RESOURCES innovatoor.de/mcp, MCP_BRIDGE_OWNER_SUBS).

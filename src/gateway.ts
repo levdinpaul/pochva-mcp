@@ -4,7 +4,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
 import { CONFIG, GW } from "./config.js";
 import { CoreError, createCoreClient } from "./coreClient.js";
-import { GATEWAY_INSTRUCTIONS } from "./instructions.js";
+import { gatewayInstructions } from "./instructions.js";
 import { ExchangeClient, ExchangeError, operationHash } from "./exchange.js";
 import {
   Downstream,
@@ -17,7 +17,7 @@ import {
   type ToolDef,
   type ToolResult,
 } from "./downstream.js";
-import { type AppName, type Principal, scopesOf } from "./resource.js";
+import { APPS, type AppName, type Principal, scopesOf } from "./resource.js";
 import { STEP_UP_LOCAL_TOOLS, registerTools, toolMeta } from "./tools.js";
 import { goalSourcesFromScopes } from "./goalsTools.js";
 
@@ -70,7 +70,18 @@ export function errResult(code: string, data: Record<string, unknown> = {}): Too
   return { isError: true, content: [{ type: "text", text: JSON.stringify(structured, null, 2) }], structuredContent: structured };
 }
 
-const DEFAULT_CONNECT: Record<AppName, string> = { opora: GW.oporaConnectUrl, fithilf: GW.fithilfConnectUrl, lingua: GW.linguaConnectUrl };
+const DEFAULT_CONNECT: Record<AppName, string> = Object.fromEntries([
+  ["opora", GW.oporaConnectUrl],
+  ...GW.downstream.filter((d) => d.connectUrl).map((d) => [d.name, d.connectUrl as string]),
+]);
+
+/** initialize.instructions: по включённым группам + пометка MCP_NOTICE (вычисляется один раз). */
+const INSTRUCTIONS_TEXT = gatewayInstructions({
+  title: GW.serverTitle,
+  groups: GW.groups,
+  notice: GW.notice,
+  prefixes: Object.fromEntries(GW.downstream.map((d) => [d.name, d.toolPrefixes])),
+});
 
 /** Любая ошибка вызова → понятный isError-результат (не 500). Токены в тексте маскируются. */
 export function toErrorResult(e: unknown, app: AppName): ToolResult {
@@ -166,8 +177,9 @@ async function createConfirmation(p: Principal, tool: string, hash: string, args
 }
 
 export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typeof fetch = fetch): Server {
-  const server = new Server({ name: "vestora-mcp", title: "Vestora", version: "0.2.0", websiteUrl: "https://vestoralife.de", icons: [{ src: "https://opora.vestoralife.de/icon-512.png", mimeType: "image/png", sizes: ["512x512"] }, { src: "https://opora.vestoralife.de/icon-192.png", mimeType: "image/png", sizes: ["192x192"] }] }, { capabilities: { tools: {} }, instructions: GATEWAY_INSTRUCTIONS });
-  const local = collectLocal(p, localCore(p, deps));
+  const server = new Server({ name: GW.serverName, title: GW.serverTitle, version: "0.3.0", websiteUrl: GW.websiteUrl, icons: GW.icons }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS_TEXT });
+  // Группа opora выключена (MCP_GROUPS) — локальных инструментов нет.
+  const local = GW.groups.includes("opora") ? collectLocal(p, localCore(p, deps)) : new Map<string, Collected>();
 
   const downstreamTools = async (app: DownstreamApp): Promise<ToolDef[]> => {
     const scopes = scopesOf(p, app);
@@ -198,8 +210,8 @@ export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typ
         annotations: t.config.annotations,
       });
     }
-    const [fit, lin] = await Promise.all([downstreamTools("fithilf"), downstreamTools("lingua")]);
-    return { tools: [...tools, ...fit, ...lin] } as never;
+    const remote = await Promise.all(GW.downstream.map((d) => downstreamTools(d.name)));
+    return { tools: [...tools, ...remote.flat()] } as never;
   });
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -250,7 +262,7 @@ async function callLocal(p: Principal, deps: GatewayDeps, local: Map<string, Col
 
 async function callDownstream(p: Principal, deps: GatewayDeps, app: DownstreamApp, name: string, args: Record<string, unknown>, fetchFn: typeof fetch): Promise<ToolResult> {
   const scopes = scopesOf(p, app);
-  if (scopes.length === 0) return errResult("insufficient_scope", { message: `Нет разрешений на ${app}`, required_scopes: [`${app === "fithilf" ? "fit" : app}:*`] });
+  if (scopes.length === 0) return errResult("insufficient_scope", { message: `Нет разрешений на ${app}`, required_scopes: [`${APPS[app]?.prefix ?? `${app}:`}*`] });
   if (STEP_UP_DOWNSTREAM_TOOLS.has(name)) {
     const gate = await stepUpGate(p, name, args, fetchFn);
     if ("stop" in gate) return gate.stop;

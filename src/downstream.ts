@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import { GW } from "./config.js";
-import type { AppName } from "./resource.js";
+import { APPS, type AppName } from "./resource.js";
 
 /**
  * Прокси tools/list и tools/call в FitHilf (POST /mcp/gw) и Lingua (POST /api/internal/mcp).
@@ -10,7 +10,8 @@ import type { AppName } from "./resource.js";
  * в MCP-результат (isError + structuredContent.error), а не превращаются в HTTP 500.
  */
 
-export type DownstreamApp = Exclude<AppName, "opora">;
+/** Имя включённой downstream-группы (fithilf, lingua, …; см. GW.downstream). */
+export type DownstreamApp = AppName;
 
 export interface ToolDef {
   name: string;
@@ -35,13 +36,17 @@ export class DownstreamUnauthorized extends Error {
   }
 }
 
-export const STEP_UP_DOWNSTREAM_TOOLS: ReadonlySet<string> = new Set(["lingua_word_delete"]);
+/** Инструменты downstream-групп с подтверждением человеком (из конфига групп; включённые группы). */
+export const STEP_UP_DOWNSTREAM_TOOLS: ReadonlySet<string> = new Set(GW.downstream.flatMap((d) => d.stepUpTools ?? []));
 
-export function appOfTool(name: string): AppName | null {
-  if (name.startsWith("opora_")) return "opora";
-  if (name.startsWith("fithilf_")) return "fithilf";
-  if (name.startsWith("lingua_")) return "lingua";
-  return null;
+/**
+ * Группа инструмента по префиксу имени — только среди ВКЛЮЧЁННЫХ групп (MCP_GROUPS); иначе null (unknown_tool).
+ * opora_ — локальная группа.
+ */
+export function appOfTool(name: string, groups: readonly string[] = GW.groups, defs = GW.downstream): AppName | null {
+  if (name.startsWith("opora_")) return groups.includes("opora") ? "opora" : null;
+  const d = defs.find((x) => groups.includes(x.name) && x.toolPrefixes.some((p) => name.startsWith(p)));
+  return d ? d.name : null;
 }
 
 /** Поля ошибки приложения, безопасные для передачи модели. */
@@ -54,8 +59,9 @@ export function pickSafe(o: Record<string, unknown> | null | undefined): Record<
 }
 
 function endpoint(app: DownstreamApp): { url: string; headers: Record<string, string> } {
-  if (app === "fithilf") return { url: GW.fithilfUrl, headers: GW.fithilfHost ? { host: GW.fithilfHost } : {} };
-  return { url: GW.linguaUrl, headers: {} };
+  const d = APPS[app]?.downstream;
+  if (!d) throw new DownstreamError("app_unavailable", `${app}: группа не настроена`);
+  return { url: d.url, headers: d.host ? { host: d.host } : {} };
 }
 
 /** Тело ответа: JSON либо SSE (`data: {...}`). */

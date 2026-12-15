@@ -73,8 +73,122 @@ export const CONFIG = {
   },
 } as const;
 
+/**
+ * Downstream-группа шлюза: приложение, куда проксируются tools/list и tools/call (JSON-RPC, Bearer exchanged-JWT).
+ * Список расширяемый: встроенные fithilf/lingua + MCP_DOWNSTREAM_EXTRA (JSON-массив таких объектов).
+ */
+export interface DownstreamGroupDef {
+  /** Имя группы в MCP_GROUPS (fithilf, lingua, bridge…). */
+  name: string;
+  /** URL JSON-RPC приложения внутри docker-сети. */
+  url: string;
+  /** Заголовок Host (приложение маршрутизирует по нему); пусто — не задавать. */
+  host?: string;
+  /** audience token exchange (= GW_AUDIENCES ядра). */
+  aud: string;
+  /** Префиксы имён инструментов группы (fithilf_, или bridge_/project_/claude_). */
+  toolPrefixes: string[];
+  /** Префикс scope группы в токене пользователя (fit:, lingua:, bridge:). */
+  scopePrefix: string;
+  /** Scope группы с префиксом — добавляются в каталог шлюза (встроенные уже в SCOPE_CATALOG). */
+  scopes?: string[];
+  /** connect_url по умолчанию для account_not_linked / product_not_enabled. */
+  connectUrl?: string;
+  /** Инструменты группы с подтверждением человеком (step-up). */
+  stepUpTools?: string[];
+}
+
+/** Встроенные downstream-группы (прежнее поведение) + дополнительные из JSON. Повтор имени — дополнительная заменяет встроенную. */
+export function downstreamDefs(env: NodeJS.ProcessEnv = process.env): DownstreamGroupDef[] {
+  const builtin: DownstreamGroupDef[] = [
+    {
+      name: "fithilf",
+      url: env.FITHILF_GW_URL ?? "http://fithilf-web:80/mcp/gw",
+      host: env.FITHILF_GW_HOST ?? "fit.vestoralife.de",
+      aud: "fithilf",
+      toolPrefixes: ["fithilf_"],
+      scopePrefix: "fit:",
+      connectUrl: env.FITHILF_CONNECT_URL ?? "https://fit.vestoralife.de/auth/vestora",
+    },
+    {
+      name: "lingua",
+      url: env.LINGUA_GW_URL ?? "http://opora-lingua:3000/api/internal/mcp",
+      aud: "lingua",
+      toolPrefixes: ["lingua_"],
+      scopePrefix: "lingua:",
+      connectUrl: env.LINGUA_CONNECT_URL ?? "https://lingua.vestoralife.de/auth/vestora/login",
+      stepUpTools: ["lingua_word_delete"],
+    },
+  ];
+  const raw = (env.MCP_DOWNSTREAM_EXTRA ?? "").trim();
+  if (!raw) return builtin;
+  let extra: unknown;
+  try {
+    extra = JSON.parse(raw);
+  } catch {
+    throw new Error("MCP_DOWNSTREAM_EXTRA: ожидается JSON-массив групп");
+  }
+  if (!Array.isArray(extra)) throw new Error("MCP_DOWNSTREAM_EXTRA: ожидается JSON-массив групп");
+  const out = new Map(builtin.map((d) => [d.name, d]));
+  for (const e of extra as Record<string, unknown>[]) {
+    const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
+    const d: DownstreamGroupDef = {
+      name: String(e?.name ?? ""),
+      url: String(e?.url ?? ""),
+      host: typeof e?.host === "string" ? e.host : undefined,
+      aud: String(e?.aud ?? ""),
+      toolPrefixes: strs(e?.toolPrefixes),
+      scopePrefix: String(e?.scopePrefix ?? ""),
+      scopes: strs(e?.scopes),
+      connectUrl: typeof e?.connectUrl === "string" ? e.connectUrl : undefined,
+      stepUpTools: strs(e?.stepUpTools),
+    };
+    if (!/^[a-z][a-z0-9_-]*$/.test(d.name) || d.name === "opora" || !/^https?:\/\//.test(d.url) || !d.aud || d.toolPrefixes.length === 0 || !d.scopePrefix.endsWith(":")) {
+      throw new Error(`MCP_DOWNSTREAM_EXTRA: неполная группа «${d.name}» (нужны name, url, aud, toolPrefixes, scopePrefix с «:»)`);
+    }
+    if (d.toolPrefixes.some((p) => p === "opora_")) throw new Error(`MCP_DOWNSTREAM_EXTRA: префикс opora_ занят локальной группой`);
+    out.set(d.name, d);
+  }
+  return [...out.values()];
+}
+
+/** MCP_GROUPS (через запятую): включённые группы. Пусто — opora + все downstream (прежнее поведение). Неизвестная → ошибка старта. */
+export function parseGroups(raw: string | undefined, known: readonly string[]): string[] {
+  const list = [...new Set((raw ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  if (list.length === 0) return [...known];
+  const bad = list.filter((g) => !known.includes(g));
+  if (bad.length) throw new Error(`MCP_GROUPS: неизвестные группы ${bad.join(", ")} (известны: ${known.join(", ")})`);
+  return list;
+}
+
+const DOWNSTREAM_ALL = downstreamDefs();
+const GROUPS = parseGroups(process.env.MCP_GROUPS, ["opora", ...DOWNSTREAM_ALL.map((d) => d.name)]);
+
+/** Иконки сервера: MCP_ICONS — URL через запятую (размер берётся из имени «…-512.png»); по умолчанию иконки Опоры. */
+function icons(raw: string | undefined): Array<{ src: string; mimeType: string; sizes: string[] }> {
+  const list = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const src = list.length ? list : ["https://opora.vestoralife.de/icon-512.png", "https://opora.vestoralife.de/icon-192.png"];
+  return src.map((u) => {
+    const m = /(\d{2,4})(?:x\d{2,4})?\.(png|svg|webp|jpe?g)$/i.exec(u);
+    const ext = (/\.(\w+)$/.exec(u)?.[1] ?? "png").toLowerCase();
+    const mimeType = ext === "svg" ? "image/svg+xml" : ext === "webp" ? "image/webp" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/png";
+    return { src: u, mimeType, sizes: m ? [`${m[1]}x${m[1]}`] : ["any"] };
+  });
+}
+
 /** Конфиг gateway-режима (читается всегда, но обязательные секреты проверяются только при MODE=gateway). */
 export const GW = {
+  // Включённые группы (opora — локальные инструменты, остальные — downstream) и downstream-группы среди них.
+  groups: GROUPS as readonly string[],
+  downstream: DOWNSTREAM_ALL.filter((d) => GROUPS.includes(d.name)) as readonly DownstreamGroupDef[],
+  // Витрина сервера (initialize.serverInfo, PRM resource_name).
+  serverName: process.env.MCP_SERVER_NAME ?? "vestora-mcp",
+  serverTitle: process.env.MCP_SERVER_TITLE ?? "Vestora",
+  websiteUrl: process.env.MCP_WEBSITE_URL ?? "https://vestoralife.de",
+  icons: icons(process.env.MCP_ICONS),
+  resourceName: process.env.MCP_RESOURCE_NAME ?? "Vestora MCP",
+  // Доп. абзац в начале instructions (например, «Опора и FitHilf переехали…»); пусто — нет.
+  notice: (process.env.MCP_NOTICE ?? "").trim(),
   // Издатель и ресурс access-токенов Vestora ID (claims iss / aud).
   issuer: trimSlash(process.env.VESTORA_ISSUER ?? "https://vestoralife.de"),
   // Все допустимые iss access-токенов: основной + VESTORA_ID_ISSUERS (через запятую; перенос на innovatoor.de).
@@ -89,13 +203,8 @@ export const GW = {
   // Служебный клиент шлюза (oidc_clients.gateway=true). Без секрета обмен невозможен.
   clientId: reqGateway("VESTORA_GW_CLIENT_ID"),
   clientSecret: reqGateway("VESTORA_GW_CLIENT_SECRET"),
-  // Приложения.
-  fithilfUrl: process.env.FITHILF_GW_URL ?? "http://fithilf-web:80/mcp/gw",
-  fithilfHost: process.env.FITHILF_GW_HOST ?? "fit.vestoralife.de",
-  linguaUrl: process.env.LINGUA_GW_URL ?? "http://opora-lingua:3000/api/internal/mcp",
-  // connect_url по умолчанию для account_not_linked / product_not_enabled.
-  fithilfConnectUrl: process.env.FITHILF_CONNECT_URL ?? "https://fit.vestoralife.de/auth/vestora",
-  linguaConnectUrl: process.env.LINGUA_CONNECT_URL ?? "https://lingua.vestoralife.de/auth/vestora/login",
+  // Приложения (url/host/connect_url downstream-групп) — в GW.downstream (downstreamDefs).
+  // connect_url Опоры по умолчанию для account_not_linked / product_not_enabled.
   oporaConnectUrl: process.env.OPORA_CONNECT_URL ?? "https://vestoralife.de/konto/products",
   // Кэши: результат token exchange (сек, 0 = выключен) и tools/list приложений (сек).
   exchangeCacheSec: num("VESTORA_EXCHANGE_CACHE_SEC", 45),
