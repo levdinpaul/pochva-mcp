@@ -59,7 +59,11 @@ test("MCP_DOWNSTREAM_EXTRA: группа bridge добавляется конф�
   assert.deepEqual({ prefix: apps.bridge.prefix, aud: apps.bridge.aud }, { prefix: "bridge:", aud: "bridge" });
   assert.deepEqual(enabledScopes(groups, apps, [...SCOPE_CATALOG, "bridge:read", "bridge:write", "bridge:deploy"]).filter((s) => s.startsWith("bridge:")), ["bridge:read", "bridge:write", "bridge:deploy"]);
   const text = gatewayInstructions({ title: "Innovatoor", groups, prefixes: { bridge: ["bridge_", "project_", "claude_"] } });
-  assert.match(text, /bridge \(bridge_\*, project_\*, claude_\*\)/);
+  assert.match(text, /AI Bridge \(bridge_\*, project_\*, claude_\*\)/);
+  assert.match(text, /--- РАЗРАБОТКА/);
+  const t2 = gatewayInstructions({ title: "Innovatoor", groups: ["opora", "bridge", "leads"] });
+  assert.match(t2, /--- ЗАЯВКИ \(leads_\*, lead_\*\) ---[\s\S]*только для владельца|Только для владельца/);
+  assert.doesNotMatch(gatewayInstructions({ title: "Vestora", groups: ["opora"] }), /bridge_/);
 });
 
 test("MCP_DOWNSTREAM_EXTRA: битый JSON и неполная группа — ошибка старта", () => {

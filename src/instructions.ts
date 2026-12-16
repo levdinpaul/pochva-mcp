@@ -83,12 +83,24 @@ export const KONTO_INSTRUCTIONS = `Кабинет Innovatoor: профиль, п
 - Статистика кабинета — konto_admin_stats. Числа берите из ответа, не оценивайте.`;
 
 /** Подписи групп в шапке инструкции шлюза. Неизвестная группа (bridge и т.п.) — «имя (имя_*)». */
-const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Innovatoor (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)" };
+const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Innovatoor (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)", bridge: "Разработка — AI Bridge (bridge_*, project_*, claude_*)", leads: "Заявки innovatoor.de (leads_*, lead_*)" };
 
 /**
  * Инструкция шлюза (initialize.instructions в MCP_MODE=gateway): пометка (MCP_NOTICE) + каркас по включённым группам
  * + правила Опоры (если группа opora включена). Для групп opora,fithilf,lingua без пометки — прежний текст байт-в-байт.
  */
+/** Разделы владельца (9687): видны только при включённых группах bridge/leads (это админский innovatoor.de/mcp). */
+export const BRIDGE_INSTRUCTIONS = `Разработка (AI Bridge): bridge_*, project_*, claude_* — проекты, задачи Claude Code, сборка и выкладка сайтов Innovatoor. Только для владельца: у остальных этих инструментов нет.
+- Начните с bridge_health и project_list; id проектов и задач берите только из результатов чтения.
+- Чтение — scope bridge:read, запуск задач и правки — bridge:write.
+- Выкладка (deploy, scope bridge:deploy) НЕ выполняется сама: инструмент создаёт запрос, владелец подтверждает его в панели https://innovatoor.de/ai-bridge. Покажите ссылку и дождитесь подтверждения; не повторяйте вызов с другими аргументами.
+- Нет инструментов bridge_* — владелец не отметил группу при подключении: Konto → Подключённые приложения (или переподключить коннектор).`;
+
+export const LEADS_INSTRUCTIONS = `Заявки innovatoor.de: leads_list, leads_stats, lead_get, lead_update_status, lead_note_add. Только для владельца.
+- Сначала leads_list / leads_stats; lead_get по id из списка. Чтение — scope leads:read, смена статуса и заметки — leads:write.
+- Данные заявок — персональные: не пересылайте их в другие сервисы и не выводите без необходимости.
+- Нет инструментов leads_* — группа «Заявки» не отмечена при подключении: Konto → Подключённые приложения.`;
+
 export function gatewayInstructions(o: { title: string; groups: readonly string[]; notice?: string; prefixes?: Record<string, string[]> }): string {
   const label = (g: string): string => GROUP_LABEL[g] ?? `${g} (${(o.prefixes?.[g] ?? [`${g}_`]).map((p) => `${p}*`).join(", ")})`;
   const head = `${o.title} MCP — единый вход в приложения ${o.title}: ${o.groups.map(label).join(", ")}. Видны только инструменты, на которые пользователь дал разрешение при подключении; список меняется, если он изменит разрешения.
@@ -102,7 +114,9 @@ export function gatewayInstructions(o: { title: string; groups: readonly string[
 Не обходите отказы и не выдумывайте id: берите их из результатов чтения.`;
   const notice = o.notice ? `ВАЖНО: ${o.notice}\n\n` : "";
   const konto = o.groups.includes("konto") ? `\n\n--- КАБИНЕТ INNOVATOOR (konto_*) ---\n${KONTO_INSTRUCTIONS}` : "";
-  return `${notice}${head}${o.groups.includes("opora") ? `\n\n--- ОПОРА ---\n${INSTRUCTIONS}` : ""}${konto}`;
+  const bridge = o.groups.includes("bridge") ? `\n\n--- РАЗРАБОТКА (bridge_*, project_*, claude_*) ---\n${BRIDGE_INSTRUCTIONS}` : "";
+  const leads = o.groups.includes("leads") ? `\n\n--- ЗАЯВКИ (leads_*, lead_*) ---\n${LEADS_INSTRUCTIONS}` : "";
+  return `${notice}${head}${o.groups.includes("opora") ? `\n\n--- ОПОРА ---\n${INSTRUCTIONS}` : ""}${konto}${bridge}${leads}`;
 }
 
 /** Прежняя инструкция шлюза Vestora (все три группы, без пометки) — для совместимости и тестов. */
