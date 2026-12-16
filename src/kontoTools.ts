@@ -74,7 +74,7 @@ export function registerKontoTools(server: Pick<McpServer, "registerTool">, clie
     "Выдать или отключить право на продукт пользователю (только владелец). plan=gift — подарок (days не задан = бессрочно), plan=trial — пробный период (days обязателен, 1..3650). active=false отключает право. Требует подтверждения человеком: покажите confirm_url, после подтверждения повторите ТОТ ЖЕ вызов с confirmation_id.",
     {
       user_id: z.string().uuid().describe("id пользователя"),
-      product: z.enum(["opora", "lingua", "fit"]).describe("Продукт"),
+      product: z.enum(["opora", "lingua", "fit", "phone"]).describe("Продукт (phone — телефония, только выдача админом)"),
       plan: z.enum(["gift", "trial"]).describe("gift — подарок, trial — пробный период"),
       days: z.number().int().min(1).max(3650).optional().describe("Срок в днях; для trial обязателен"),
       active: z.boolean().optional().describe("false — отключить право (по умолчанию true)"),
