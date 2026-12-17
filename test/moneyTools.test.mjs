@@ -91,7 +91,7 @@ test("выставленный счёт — в неоплаченных, не в
 });
 
 test("инструкции: версия поднята, есть раздел про контур денег", () => {
-  assert.equal(INSTRUCTIONS_VERSION, "2026-12-14.1");
+  assert.ok(INSTRUCTIONS_VERSION >= "2026-12-14.1", INSTRUCTIONS_VERSION); // не ниже версии, где появился контур денег
   assert.match(INSTRUCTIONS, /ДЕНЬГИ: СЕМЬЯ И БИЗНЕС/);
   assert.match(INSTRUCTIONS, /scope=business/);
 });

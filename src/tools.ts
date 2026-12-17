@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { core, query } from "./coreClient.js";
 import { registerNotesTools } from "./notesTools.js";
 import { registerShoppingTools } from "./shoppingTools.js";
+import { SECTIONS_READ_TOOLS, registerSectionsTools } from "./sectionsTools.js";
 import { registerDocsTools } from "./docsTools.js";
 import { registerRulesTools } from "./rulesTools.js";
 import { type GoalSources, registerGoalsTools } from "./goalsTools.js";
@@ -104,6 +105,7 @@ const READ_TOOLS = [
   "opora_goal_list", "opora_goal_get", "opora_goal_review", "opora_time_list", "opora_task_due_history",
   ...GROWTH_READ_TOOLS,
   ...SCHEDULE_READ_TOOLS,
+  ...SECTIONS_READ_TOOLS,
 ];
 const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"];
 /** Необратимые: destructiveHint + step-up в шлюзе. */
@@ -688,6 +690,7 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
   );
 
   registerShoppingTools(server, core); // «Покупки» — src/shoppingTools.ts
+  registerSectionsTools(server, core); // «Уведомления», «Фото и чеки», «Настройки» (prompt-9003) — src/sectionsTools.ts
   registerNotesTools(server, core); // «Заметки» (prompt-9901) — src/notesTools.ts
   registerDocsTools(server, core); // «Документы v2» (prompt-9770) — src/docsTools.ts
   registerGoalsTools(server, core, ctx.goalSources); // Vestora Goals — src/goalsTools.ts
