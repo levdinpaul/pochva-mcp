@@ -4,6 +4,7 @@ import { core, query } from "./coreClient.js";
 import { registerNotesTools } from "./notesTools.js";
 import { registerShoppingTools } from "./shoppingTools.js";
 import { SECTIONS_READ_TOOLS, registerSectionsTools } from "./sectionsTools.js";
+import { REMINDERS_READ_TOOLS, REMINDERS_DELETE_TOOLS, registerRemindersTools } from "./remindersTools.js";
 import { registerDocsTools } from "./docsTools.js";
 import { registerRulesTools } from "./rulesTools.js";
 import { type GoalSources, registerGoalsTools } from "./goalsTools.js";
@@ -106,8 +107,9 @@ const READ_TOOLS = [
   ...GROWTH_READ_TOOLS,
   ...SCHEDULE_READ_TOOLS,
   ...SECTIONS_READ_TOOLS,
+  ...REMINDERS_READ_TOOLS,
 ];
-const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"];
+const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete", ...REMINDERS_DELETE_TOOLS];
 /** Необратимые: destructiveHint + step-up в шлюзе. */
 export const STEP_UP_LOCAL_TOOLS: ReadonlySet<string> = new Set(["opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"]);
 const IRREVERSIBLE = STEP_UP_LOCAL_TOOLS;
@@ -691,6 +693,7 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
 
   registerShoppingTools(server, core); // «Покупки» — src/shoppingTools.ts
   registerSectionsTools(server, core); // «Уведомления», «Фото и чеки», «Настройки» (prompt-9003) — src/sectionsTools.ts
+  registerRemindersTools(server, core); // отдельные напоминания на время (задача 9004) — src/remindersTools.ts
   registerNotesTools(server, core); // «Заметки» (prompt-9901) — src/notesTools.ts
   registerDocsTools(server, core); // «Документы v2» (prompt-9770) — src/docsTools.ts
   registerGoalsTools(server, core, ctx.goalSources); // Vestora Goals — src/goalsTools.ts

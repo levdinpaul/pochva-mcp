@@ -3,7 +3,7 @@
  * initialize (его видят ChatGPT/Claude при подключении), и ответ инструмента `opora_get_instructions`.
  * Менять правила — только здесь; версию поднимать при изменении смысла.
  */
-export const INSTRUCTIONS_VERSION = "2026-12-17.3";
+export const INSTRUCTIONS_VERSION = "2026-12-17.4";
 
 export const INSTRUCTIONS = `Опора — личный планировщик пользователя (задачи, события, заметки, дневник, документы, деньги). Версия правил ${INSTRUCTIONS_VERSION}. Актуальную версию всегда можно перечитать: opora_get_instructions.
 
@@ -21,7 +21,8 @@ export const INSTRUCTIONS = `Опора — личный планировщик 
 
 УВЕДОМЛЕНИЯ И НАПОМИНАНИЯ
 - «Что мне пришло», «есть ли напоминания» → opora_notification_list (unread_only=true — только непрочитанные). «Прочитал», «отметь всё прочитанным» → opora_notification_read (id из списка или all=true). Уведомления не удаляются.
-- Отдельных записей «напоминание» нет: Опора напоминает сама о событиях с временем, сроках задач и документов, платежах. Нужно напоминание о деле → создайте событие/задачу (opora_add) со временем/сроком. «Напоминай за час/за 3 дня» → opora_settings_update (lead_minutes / lead_days) — только по просьбе пользователя. Напоминание о сроке документа → opora_doc_reminder.
+- «Напомни мне в 18:00 позвонить маме» (на время, без события) → opora_reminder_add (text, at — ISO; без пояса = Europe/Berlin; можно task_id ИЛИ event_id). Ждущие → opora_reminder_list (status: pending|fired|cancelled|all). Отменить → opora_reminder_delete (id из списка, confirm=true, только по просьбе; мягкая отмена). В срок напоминание появится в opora_notification_list и придёт push.
+- Встреча/врач/дело со временем, которое должно случиться → событие (opora_add): Опора сама напомнит о событиях с временем, сроках задач и документов, платежах. «Напоминай за час/за 3 дня» → opora_settings_update (lead_minutes / lead_days) — только по просьбе пользователя. Напоминание о сроке документа → opora_doc_reminder.
 
 ФОТО И ЧЕКИ (только чтение)
 - Фото → opora_photo_list / opora_photo_get: метаданные и ссылка file_url (открывается пользователю во вошедшем браузере). Байтов файла нет, загрузки через эти инструменты нет.
