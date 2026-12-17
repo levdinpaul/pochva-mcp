@@ -21,6 +21,7 @@ import { APPS, type AppName, type Principal, scopesOf } from "./resource.js";
 import { STEP_UP_LOCAL_TOOLS, registerTools, toolMeta } from "./tools.js";
 import { STEP_UP_KONTO_TOOLS, isKontoTool, kontoToolMeta, registerKontoTools } from "./kontoTools.js";
 import { goalSourcesFromScopes } from "./goalsTools.js";
+import { isMailTool, mailToolMeta, registerMailTools } from "./mailTools.js";
 
 /**
  * Gateway-режим: MCP-сервер на запрос пользователя. Локальные инструменты Опоры (opora_*) вызывают API ядра
@@ -128,6 +129,7 @@ function collectLocal(p: Principal, client: ReturnType<typeof createCoreClient>)
     }) as never,
   };
   registerTools(collector, { client, withMeta: true, goalSources: goalSourcesFromScopes(p.scopes) });
+  registerMailTools(collector, client); // «Почта», только чтение (задача 9522) — src/mailTools.ts
   return reg;
 }
 
@@ -138,8 +140,8 @@ function collectKonto(client: ReturnType<typeof createCoreClient>): Map<string, 
   return reg;
 }
 
-/** Метаданные локального инструмента: konto_* — kontoTools, остальное (opora_*) — tools.ts. */
-const metaOf = (name: string): { scopes: string[] } => (isKontoTool(name) ? kontoToolMeta(name) : toolMeta(name));
+/** Метаданные локального инструмента: konto_* — kontoTools, opora_mail_* — mailTools, остальное (opora_*) — tools.ts. */
+const metaOf = (name: string): { scopes: string[] } => (isKontoTool(name) ? kontoToolMeta(name) : isMailTool(name) ? mailToolMeta(name) : toolMeta(name));
 const isStepUpLocal = (name: string): boolean => STEP_UP_LOCAL_TOOLS.has(name) || STEP_UP_KONTO_TOOLS.has(name);
 
 function localCore(p: Principal, deps: GatewayDeps, stepUp?: { confirmationId: string; operationHash: string }, app: "opora" | "konto" = "opora") {

@@ -20,7 +20,8 @@
     "test:schedule": "npm run build && node --test test/scheduleTools.test.mjs",
     "test:docs": "npm run build && node --test test/docsTools.test.mjs",
     "test:legacy": "npm run build && node --test test/legacyTools.test.mjs",
-    "test:money": "npm run build && node --test test/moneyTools.test.mjs"
+    "test:money": "npm run build && node --test test/moneyTools.test.mjs",
+    "test:mail": "npm run build && node --test test/mailTools.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

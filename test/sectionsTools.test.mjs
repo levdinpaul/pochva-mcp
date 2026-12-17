@@ -77,5 +77,5 @@ test("валидация: опасные поля и пустые вызовы �
 
 test("инструкции: новые разделы и версия", () => {
   for (const s of ["УВЕДОМЛЕНИЯ И НАПОМИНАНИЯ", "ФОТО И ЧЕКИ", "НАСТРОЙКИ", "opora_notification_list", "opora_receipt_get", "opora_settings_update"]) assert.ok(INSTRUCTIONS.includes(s), s);
-  assert.match(INSTRUCTIONS, /2026-12-17\.2/);
+  assert.match(INSTRUCTIONS, /Версия правил 2026-12-(1[7-9]\.[2-9]|[2-3]\d\.\d+)|Версия правил 202[7-9]/); // разделы 9003 появились в .2, дальше версия только растёт
 });
