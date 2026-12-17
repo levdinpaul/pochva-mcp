@@ -103,7 +103,7 @@ const READ_TOOLS = [
   ...GROWTH_READ_TOOLS,
   ...SCHEDULE_READ_TOOLS,
 ];
-const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"];
+const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete", "opora_practice_delete"];
 /** Необратимые: destructiveHint + step-up в шлюзе. */
 export const STEP_UP_LOCAL_TOOLS: ReadonlySet<string> = new Set(["opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"]);
 const IRREVERSIBLE = STEP_UP_LOCAL_TOOLS;
@@ -564,6 +564,21 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
       },
     },
     async (a) => ok(await core.post("/api/practices", { text: a.text, direction: a.direction })),
+  );
+
+  server.registerTool(
+    "opora_practice_delete",
+    {
+      title: "Удалить привычку (мягко)",
+      description:
+        "Мягко удалить привычку (практику): исчезает из «Сегодня», спринта, списков и статистики, связи с целями и спринтом снимаются; история отметок остаётся. restore=true — вернуть удалённую (связи не восстанавливаются). Повторное удаление — already_deleted, не ошибка. id — из opora_practice_stats.",
+      inputSchema: {
+        id: z.string().describe("id привычки (practice_id)"),
+        restore: z.boolean().optional().describe("true — восстановить ранее удалённую привычку"),
+      },
+    },
+    async ({ id, restore }) =>
+      ok(restore ? await core.post(`/api/practices/${encodeURIComponent(id)}/restore`) : await core.del(`/api/practices/${encodeURIComponent(id)}`)),
   );
 
   server.registerTool(
