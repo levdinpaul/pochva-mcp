@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { core, query } from "./coreClient.js";
 import { registerNotesTools } from "./notesTools.js";
+import { registerShoppingTools } from "./shoppingTools.js";
 import { registerDocsTools } from "./docsTools.js";
 import { registerRulesTools } from "./rulesTools.js";
 import { type GoalSources, registerGoalsTools } from "./goalsTools.js";
@@ -95,6 +96,7 @@ const READ_TOOLS = [
   "opora_plan", "opora_list", "opora_digest", "opora_doc_expiring", "opora_checklist_list", "opora_day",
   "opora_entry_search", "opora_stats", "opora_money_stats", "opora_practice_stats", "opora_people",
   "opora_get_preferences", "opora_note_list", "opora_note_get", "opora_note_search",
+  "opora_shopping_list", "opora_shopping_archive",
   "opora_doc_search", "opora_doc_list", "opora_doc_get", "opora_doc_text", "opora_doc_link", "opora_doc_version_list",
   "opora_doc_links", "opora_doc_linked", "opora_doc_link_targets", "opora_doc_recognition",
   "opora_doc_categories", "opora_doc_template_list",
@@ -685,6 +687,7 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
     async (args) => ok(await core.post("/api/budget/limit", args)),
   );
 
+  registerShoppingTools(server, core); // «Покупки» — src/shoppingTools.ts
   registerNotesTools(server, core); // «Заметки» (prompt-9901) — src/notesTools.ts
   registerDocsTools(server, core); // «Документы v2» (prompt-9770) — src/docsTools.ts
   registerGoalsTools(server, core, ctx.goalSources); // Vestora Goals — src/goalsTools.ts
