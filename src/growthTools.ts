@@ -23,6 +23,50 @@ const LANG = z.enum(["ru", "de", "en"]).optional().describe("Язык назва
 
 export const GROWTH_READ_TOOLS = ["opora_growth_overview", "opora_growth_plan", "opora_growth_cycle_get", "opora_growth_sprint_get", "opora_growth_week"] as const;
 
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
+const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(rec) : []);
+
+/**
+ * Блок «Моё развитие» для «что на сегодня»: сжатая выжимка того же ответа /api/growth, что отдаёт opora_growth_overview
+ * (отдельных запросов к данным нет). Ядро считает «сегодня» по Берлину, поэтому блок относится к сегодняшней дате.
+ */
+export function buildDevelopment(overview: unknown): Rec {
+  const o = rec(overview);
+  const today = rec(o.today);
+  const date = typeof today.date === "string" ? today.date : null;
+  const sprint = o.sprint ? rec(o.sprint) : null;
+  const cp = arr(rec(o.cycle).checkpoints);
+  const next = cp.find((c) => c.overdue !== true) ?? cp[0] ?? null;
+  const todayTasks = arr(today.tasks);
+  const overdue = new Map<string, Rec>();
+  for (const t of todayTasks) if (t.overdue === true) overdue.set(String(t.task_id), t);
+  for (const t of arr(rec(o.overdue).items)) if (!overdue.has(String(t.task_id))) overdue.set(String(t.task_id), t);
+  return {
+    date,
+    practices: arr(today.practices),
+    tasks_due_today: todayTasks.filter((t) => t.overdue !== true && t.due === date),
+    tasks_overdue: [...overdue.values()],
+    sprint: sprint ? { id: sprint.id, title: sprint.title, phase: sprint.phase, day: sprint.day, total: sprint.total, starts_on: sprint.starts_on, ends_on: sprint.ends_on } : null,
+    next_checkpoint: next,
+  };
+}
+
+/**
+ * Дополнить ответ дня блоком development. Только когда запрошен сегодняшний день (date не задан или совпал с датой ядра);
+ * сбой «Моего развития» не ломает основной ответ — development: null.
+ */
+export async function withDevelopment(data: unknown, client: Pick<typeof core, "get">, date?: string): Promise<unknown> {
+  let development: Rec | null = null;
+  try {
+    const dev = buildDevelopment(await client.get("/api/growth"));
+    if (!date || dev.date === date) development = dev;
+  } catch {
+    development = null;
+  }
+  return data && typeof data === "object" && !Array.isArray(data) ? { ...(data as Rec), development } : { day: data, development };
+}
+
 export function registerGrowthTools(server: Pick<McpServer, "registerTool">, client: Client = core): void {
   server.registerTool(
     "opora_growth_overview",

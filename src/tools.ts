@@ -8,7 +8,7 @@ import { REMINDERS_READ_TOOLS, REMINDERS_DELETE_TOOLS, registerRemindersTools } 
 import { registerDocsTools } from "./docsTools.js";
 import { registerRulesTools } from "./rulesTools.js";
 import { type GoalSources, registerGoalsTools } from "./goalsTools.js";
-import { GROWTH_READ_TOOLS, registerGrowthTools } from "./growthTools.js";
+import { GROWTH_READ_TOOLS, registerGrowthTools, withDevelopment } from "./growthTools.js";
 import { SCHEDULE_READ_TOOLS, registerScheduleTools } from "./scheduleTools.js";
 
 /** Единый формат ответа tool: текстовый блок с JSON от ядра. */
@@ -109,7 +109,7 @@ const READ_TOOLS = [
   ...SECTIONS_READ_TOOLS,
   ...REMINDERS_READ_TOOLS,
 ];
-const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete", ...REMINDERS_DELETE_TOOLS];
+const DELETE_TOOLS = ["opora_delete", "opora_money_delete", "opora_note_delete", "opora_note_purge", "opora_note_trash_empty", "opora_goal_delete", "opora_practice_delete", ...REMINDERS_DELETE_TOOLS];
 /** Необратимые: destructiveHint + step-up в шлюзе. */
 export const STEP_UP_LOCAL_TOOLS: ReadonlySet<string> = new Set(["opora_note_purge", "opora_note_trash_empty", "opora_goal_delete"]);
 const IRREVERSIBLE = STEP_UP_LOCAL_TOOLS;
@@ -323,13 +323,17 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
     {
       title: "План на период",
       description:
-        "Всё запланированное на диапазон дат (до 400 дней): события с РАСКРЫТЫМИ вхождениями серий (отменённые даты исключены, изменённые — на новом времени), задачи со сроком, записи дневника (поездки, факты). Время — Europe/Berlin. Для планирования и поиска свободного времени; один день — from=to.",
+        "Всё запланированное на диапазон дат (до 400 дней): события с РАСКРЫТЫМИ вхождениями серий (отменённые даты исключены, изменённые — на новом времени), задачи со сроком, записи дневника (поездки, факты). Время — Europe/Berlin. Для планирования и поиска свободного времени; один день — from=to (для сегодняшнего дня в ответе также development — «Моё развитие»).",
       inputSchema: {
         from: z.string().describe("Начало YYYY-MM-DD"),
         to: z.string().optional().describe("Конец YYYY-MM-DD включительно (по умолчанию = from)"),
       },
     },
-    async (args) => ok(await core.get(`/api/plan${query(args)}`)),
+    async (args) => {
+      const plan = await core.get(`/api/plan${query(args)}`);
+      // Один день (from=to) → вместе с блоком «Моё развитие» (практики, спринт, сроки, контрольная точка).
+      return ok(args.from && (!args.to || args.to === args.from) ? await withDevelopment(plan, core, args.from) : plan);
+    },
   );
 
   server.registerTool(
@@ -541,12 +545,12 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
     {
       title: "День",
       description:
-        "Собранный слой дня (оглядка назад): что произошло (закрытые задачи, события, добавленные документы) + мои записи за эту дату. Для ПЛАНИРОВАНИЯ (что назначено, вхождения серий, свободное время, диапазон дат) — opora_plan.",
+        "Собранный слой дня (оглядка назад): что произошло (закрытые задачи, события, добавленные документы) + мои записи за эту дату. Для сегодняшнего дня в ответе есть блок development («Моё развитие»: практики с done, задачи со сроком сегодня и просроченные, активный спринт — день N из M, ближайшая контрольная точка). Для ПЛАНИРОВАНИЯ (что назначено, вхождения серий, свободное время, диапазон дат) — opora_plan.",
       inputSchema: {
         date: z.string().optional().describe("Дата YYYY-MM-DD (по умолчанию сегодня)"),
       },
     },
-    async ({ date }) => ok(await core.get(`/api/entries${query({ date })}`)),
+    async ({ date }) => ok(await withDevelopment(await core.get(`/api/entries${query({ date })}`), core, date)),
   );
 
   server.registerTool(
@@ -570,6 +574,21 @@ export function registerTools(rawServer: ToolServer, ctx: ToolCtx = { client: co
       },
     },
     async (a) => ok(await core.post("/api/practices", { text: a.text, direction: a.direction })),
+  );
+
+  server.registerTool(
+    "opora_practice_delete",
+    {
+      title: "Удалить привычку (мягко)",
+      description:
+        "Мягко удалить привычку (практику): исчезает из «Сегодня», спринта, списков и статистики, связи с целями и спринтом снимаются; история отметок остаётся. restore=true — вернуть удалённую (связи не восстанавливаются). Повторное удаление — already_deleted, не ошибка. id — из opora_practice_stats.",
+      inputSchema: {
+        id: z.string().describe("id привычки (practice_id)"),
+        restore: z.boolean().optional().describe("true — восстановить ранее удалённую привычку"),
+      },
+    },
+    async ({ id, restore }) =>
+      ok(restore ? await core.post(`/api/practices/${encodeURIComponent(id)}/restore`) : await core.del(`/api/practices/${encodeURIComponent(id)}`)),
   );
 
   server.registerTool(
