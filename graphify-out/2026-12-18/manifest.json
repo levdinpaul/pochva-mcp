@@ -1,0 +1,320 @@
+{
+  ".claude/settings.json": {
+    "mtime": 1797046847.1481614,
+    "seen": 1797046849.4188066,
+    "ast_hash": "0a0ef578e59e2bb38c69f1dcb49a0e1a",
+    "semantic_hash": ""
+  },
+  "deploy/pochva-mcp.compose-snippet.yml": {
+    "mtime": 1797378334.991785,
+    "seen": 1797406584.693598,
+    "ast_hash": "6ae49429372a2cb1620c2f765f8d771f",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1797547312.063972,
+    "seen": 1797565257.8820772,
+    "ast_hash": "77e898a4c79a83bb1cf7340ea8c37178",
+    "semantic_hash": ""
+  },
+  "scripts/e2e-gateway.mjs": {
+    "mtime": 1796342008.8930912,
+    "seen": 1797046849.4188197,
+    "ast_hash": "de606789978669ffe3d80b365d225627",
+    "semantic_hash": ""
+  },
+  "scripts/e2e-oauth.mjs": {
+    "mtime": 1784411421.6688259,
+    "seen": 1797046849.4188218,
+    "ast_hash": "7e98d4e2ade7354d55f598a4855fe11d",
+    "semantic_hash": ""
+  },
+  "scripts/gen-oauth-secrets.mjs": {
+    "mtime": 1784411421.657826,
+    "seen": 1797046849.418824,
+    "ast_hash": "ad47bd69c78763c704503d49cf9e0f61",
+    "semantic_hash": ""
+  },
+  "src/auth.ts": {
+    "mtime": 1784207717.7806556,
+    "seen": 1797046849.4188259,
+    "ast_hash": "1bad87634f75d8b8f7844abd278c58be",
+    "semantic_hash": ""
+  },
+  "src/config.ts": {
+    "mtime": 1797378119.153033,
+    "seen": 1797406584.693612,
+    "ast_hash": "e769b456f6275b4de73d63895b545c75",
+    "semantic_hash": ""
+  },
+  "src/coreClient.ts": {
+    "mtime": 1797283201.7703016,
+    "seen": 1797306050.619782,
+    "ast_hash": "788af4cc77d6699a6efbcc3496af50c7",
+    "semantic_hash": ""
+  },
+  "src/docsTools.ts": {
+    "mtime": 1796809508.190265,
+    "seen": 1797046849.4188313,
+    "ast_hash": "315d3c2b54dea4b9c8f7fd51d5f1f6ac",
+    "semantic_hash": ""
+  },
+  "src/downstream.ts": {
+    "mtime": 1797378119.154033,
+    "seen": 1797406584.6936178,
+    "ast_hash": "353188c7e583e9ce1b965c36e369b66a",
+    "semantic_hash": ""
+  },
+  "src/exchange.ts": {
+    "mtime": 1797367896.135573,
+    "seen": 1797376219.8281245,
+    "ast_hash": "2939ca12842d865a8610e1e03e887485",
+    "semantic_hash": ""
+  },
+  "src/gateway.ts": {
+    "mtime": 1797530088.470785,
+    "seen": 1797532829.5300922,
+    "ast_hash": "a7eaf1a03a7d11a43669d9f855b64443",
+    "semantic_hash": ""
+  },
+  "src/goalsTools.ts": {
+    "mtime": 1796393324.4633758,
+    "seen": 1797046849.4188392,
+    "ast_hash": "8b5abd6ef5402cf3d5fcd320a9f7c65e",
+    "semantic_hash": ""
+  },
+  "src/growthTools.ts": {
+    "mtime": 1796577418.1764205,
+    "seen": 1797046849.4188411,
+    "ast_hash": "4e2b026e9c91c8d789c0a1e07e93b5a4",
+    "semantic_hash": ""
+  },
+  "src/instructions.ts": {
+    "mtime": 1797547312.065972,
+    "seen": 1797565257.8821466,
+    "ast_hash": "1a4829ef5e3dcd1a33b4657bef4f9591",
+    "semantic_hash": ""
+  },
+  "src/jwt.ts": {
+    "mtime": 1796341795.4832823,
+    "seen": 1797046849.418845,
+    "ast_hash": "b081dc20c15a54b09d44e56ecc4a2fb4",
+    "semantic_hash": ""
+  },
+  "src/notesTools.ts": {
+    "mtime": 1796341795.4842825,
+    "seen": 1797046849.4188466,
+    "ast_hash": "fb4fe3a04a3e01643792da69b0692b93",
+    "semantic_hash": ""
+  },
+  "src/oauth.ts": {
+    "mtime": 1796311233.4374228,
+    "seen": 1797046849.4188485,
+    "ast_hash": "decf6c487deae6909e9af8709cdd4e8c",
+    "semantic_hash": ""
+  },
+  "src/resource.ts": {
+    "mtime": 1797378119.153033,
+    "seen": 1797406584.6936483,
+    "ast_hash": "ec5d83428f76046075eada4b1e610020",
+    "semantic_hash": ""
+  },
+  "src/retry.test.ts": {
+    "mtime": 1796301197.312889,
+    "seen": 1797046849.418852,
+    "ast_hash": "f7e546dd6e4aaac08860dc66099167cb",
+    "semantic_hash": ""
+  },
+  "src/retry.ts": {
+    "mtime": 1796301197.312889,
+    "seen": 1797046849.4188542,
+    "ast_hash": "31af444a787a749a80f9bd312c9a18c3",
+    "semantic_hash": ""
+  },
+  "src/rulesTools.ts": {
+    "mtime": 1796311233.4374228,
+    "seen": 1797046849.4188566,
+    "ast_hash": "ca1f1b93585b0d022bff2cce525111ba",
+    "semantic_hash": ""
+  },
+  "src/scheduleTools.ts": {
+    "mtime": 1797025047.5815032,
+    "seen": 1797046849.4188585,
+    "ast_hash": "e4d8ac87b9bd62aad680db6445d92716",
+    "semantic_hash": ""
+  },
+  "src/server.ts": {
+    "mtime": 1796373719.2380674,
+    "seen": 1797046849.4188602,
+    "ast_hash": "d45f39539f301d55d6a4ef67b6c9b0bd",
+    "semantic_hash": ""
+  },
+  "src/tools.ts": {
+    "mtime": 1797547321.2480264,
+    "seen": 1797565257.8822627,
+    "ast_hash": "761a1e5227dab0dd64238c32328bd3c3",
+    "semantic_hash": ""
+  },
+  "test/docsTools.test.mjs": {
+    "mtime": 1796809508.190265,
+    "seen": 1797046849.418864,
+    "ast_hash": "f36b68d9d5ffd5c8bdd28b6784288f45",
+    "semantic_hash": ""
+  },
+  "test/gateway.test.mjs": {
+    "mtime": 1797378272.0332847,
+    "seen": 1797406584.693698,
+    "ast_hash": "ad5d1581e59fcf413c3dbe672699f676",
+    "semantic_hash": ""
+  },
+  "test/goalsTools.test.mjs": {
+    "mtime": 1796393324.465376,
+    "seen": 1797046849.4188678,
+    "ast_hash": "9e3d67296118172dc4f1a3234dbdc861",
+    "semantic_hash": ""
+  },
+  "test/growthTools.test.mjs": {
+    "mtime": 1796577418.1784203,
+    "seen": 1797046849.4188697,
+    "ast_hash": "7bb3769e61f3616c9cdd810d8af97b3e",
+    "semantic_hash": ""
+  },
+  "test/legacyTools.test.mjs": {
+    "mtime": 1796472138.4667256,
+    "seen": 1797046849.4188716,
+    "ast_hash": "7aa1207f5ad3b6f658cb77ca0488bece",
+    "semantic_hash": ""
+  },
+  "test/notesTools.test.mjs": {
+    "mtime": 1796305656.2136579,
+    "seen": 1797046849.4188735,
+    "ast_hash": "d0a2e577d25a22ed46c85feea6e616ee",
+    "semantic_hash": ""
+  },
+  "test/rulesTools.test.mjs": {
+    "mtime": 1796311233.4394226,
+    "seen": 1797046849.4188755,
+    "ast_hash": "b8a9aa7ba21cdc8a1795ab616674a867",
+    "semantic_hash": ""
+  },
+  "test/scheduleTools.test.mjs": {
+    "mtime": 1797025082.6397958,
+    "seen": 1797046849.4188771,
+    "ast_hash": "03f479fc6297474b5c684372157b0611",
+    "semantic_hash": ""
+  },
+  "tsconfig.json": {
+    "mtime": 1784207701.928587,
+    "seen": 1797046849.4188788,
+    "ast_hash": "5b8fded8ebbe5fb973f411c5cf52aa97",
+    "semantic_hash": ""
+  },
+  ".claude/CLAUDE.md": {
+    "mtime": 1797046847.1471612,
+    "seen": 1797046849.4188807,
+    "ast_hash": "9b31786b637be3c13978bec4c2330752",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1797283201.7693014,
+    "seen": 1797306050.6198454,
+    "ast_hash": "27a0c8c2e87d524218b076912ce96e04",
+    "semantic_hash": ""
+  },
+  "FILE_MAP.md": {
+    "mtime": 1797547344.2661626,
+    "seen": 1797565257.8823202,
+    "ast_hash": "535a6608b3f9c826e0605803794352f1",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1796497544.6250718,
+    "seen": 1797046849.4188862,
+    "ast_hash": "3f820c08d35197ad8e2d945b13d9416d",
+    "semantic_hash": ""
+  },
+  "prompt-9090-REPORT.md": {
+    "mtime": 1796311233.4354227,
+    "seen": 1797046849.4188876,
+    "ast_hash": "e999a6864e70144fb13851de8310c63d",
+    "semantic_hash": ""
+  },
+  "test/moneyTools.test.mjs": {
+    "mtime": 1797525873.4967358,
+    "seen": 1797532829.5301483,
+    "ast_hash": "3a64faf885a7b9fe22375310c5b2db03",
+    "semantic_hash": ""
+  },
+  "src/resource.test.ts": {
+    "mtime": 1797332369.9744403,
+    "seen": 1797354561.7541153,
+    "ast_hash": "9af3e3e8a8d52a9f4ae38ae258235dda",
+    "semantic_hash": ""
+  },
+  "src/groups.test.ts": {
+    "mtime": 1797406186.7611651,
+    "seen": 1797406584.693626,
+    "ast_hash": "a468717dc96673c3dd5321e0101dd8c4",
+    "semantic_hash": ""
+  },
+  "src/kontoTools.ts": {
+    "mtime": 1797462226.6489549,
+    "seen": 1797478857.7421494,
+    "ast_hash": "f27e4903e9f3a274de5a5e223b95ade9",
+    "semantic_hash": ""
+  },
+  "src/shoppingTools.ts": {
+    "mtime": 1797508595.3728855,
+    "seen": 1797509716.231399,
+    "ast_hash": "39815b33314ea8f6a6f5552999a539e6",
+    "semantic_hash": ""
+  },
+  "test/shoppingTools.test.mjs": {
+    "mtime": 1797508602.8609474,
+    "seen": 1797509716.2314456,
+    "ast_hash": "a3e3bbfdbca1898fe6a60a443a8183e3",
+    "semantic_hash": ""
+  },
+  "src/mailTools.ts": {
+    "mtime": 1797530081.4547534,
+    "seen": 1797532829.5301077,
+    "ast_hash": "a98425d85180938761eb3bbed87ebe55",
+    "semantic_hash": ""
+  },
+  "src/sectionsTools.ts": {
+    "mtime": 1797547321.2490263,
+    "seen": 1797565257.88225,
+    "ast_hash": "2fb89d50745a9dd9848143852b7bb40e",
+    "semantic_hash": ""
+  },
+  "test/mailTools.test.mjs": {
+    "mtime": 1797530119.2069237,
+    "seen": 1797532829.5301464,
+    "ast_hash": "307102339366d274a4fd39fe44a53822",
+    "semantic_hash": ""
+  },
+  "test/sectionsTools.test.mjs": {
+    "mtime": 1797532034.185396,
+    "seen": 1797532829.5301564,
+    "ast_hash": "96fbae5e365a066d9854bc2e8f0b0515",
+    "semantic_hash": ""
+  },
+  "src/remindersTools.ts": {
+    "mtime": 1797547312.0179718,
+    "seen": 1797565257.8821733,
+    "ast_hash": "83c532f33f1b26ee1b1e781f4d7d0277",
+    "semantic_hash": ""
+  },
+  "test/remindersTools.test.mjs": {
+    "mtime": 1797547312.0229716,
+    "seen": 1797565257.8822925,
+    "ast_hash": "93625c0101a72df7b716c2a528d7be8b",
+    "semantic_hash": ""
+  },
+  "package-lock.json": {
+    "mtime": 1787393397.0618215,
+    "seen": 1797046849.4188895,
+    "ast_hash": "89ab2aab8b2217c01039b1e129b737d6",
+    "semantic_hash": ""
+  }
+}
