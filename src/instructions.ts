@@ -139,6 +139,7 @@ export function gatewayInstructions(o: { title: string; groups: readonly string[
 - insufficient_scope — разрешения не хватает: сообщите, что нужно расширить доступ в ${o.title} (Konto → Подключённые приложения).
 - invalid_grant — доступ отозван: попросите пользователя переподключить коннектор.
 - product_not_enabled — продукт не включён у пользователя: connect_url ведёт в настройки продуктов.
+- moved — инструмент переехал на другой MCP: передайте пользователю moved_to, пусть подключит этот коннектор и войдёт тем же аккаунтом.
 Не обходите отказы и не выдумывайте id: берите их из результатов чтения.`;
   const notice = o.notice ? `ВАЖНО: ${o.notice}\n\n` : "";
   const konto = o.groups.includes("konto") ? `\n\n--- КАБИНЕТ INNOVATOOR (konto_*) ---\n${KONTO_INSTRUCTIONS}` : "";

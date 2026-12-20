@@ -12,6 +12,7 @@ import {
   DownstreamUnauthorized,
   STEP_UP_DOWNSTREAM_TOOLS,
   appOfTool,
+  movedToolUrl,
   pickSafe,
   type DownstreamApp,
   type ToolDef,
@@ -61,6 +62,8 @@ function hint(code: string, data: Record<string, unknown>): string {
       return "Запись не найдена.";
     case "app_unavailable":
       return "Приложение временно недоступно. Повторите позже.";
+    case "moved":
+      return `Опора и FitHilf переехали в Innovatoor и здесь больше не работают. Попросите пользователя подключить новый коннектор ${String(data.moved_to ?? "")} (Claude: Settings → Connectors → Add custom connector; ChatGPT — так же) и войти аккаунтом Innovatoor — данные и аккаунт те же. Lingua остаётся в этом коннекторе.`;
     default:
       return typeof data.message === "string" ? data.message : code;
   }
@@ -238,6 +241,8 @@ export function buildGatewayServer(p: Principal, deps: GatewayDeps, fetchFn: typ
     const name = req.params.name;
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     const app = appOfTool(name);
+    const moved = app ? null : movedToolUrl(name);
+    if (moved) return errResult("moved", { moved_to: moved, app: name.startsWith("opora_") ? "opora" : "fithilf" }) as never;
     if (!app) return errResult("unknown_tool", { message: `Неизвестный инструмент ${name}` }) as never;
     try {
       const out = app === "opora" || app === "konto" ? await callLocal(p, deps, local, name, args, fetchFn) : await callDownstream(p, deps, app, name, args, fetchFn);
