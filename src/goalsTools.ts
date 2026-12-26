@@ -80,6 +80,11 @@ export function registerGoalsTools(server: Pick<McpServer, "registerTool">, clie
         status: z.enum(["active", "paused", "done", "archived"]).optional(),
         note: z.string().max(2000).optional().describe("Зачем эта цель, критерий «сделано»"),
         parent_goal_id: UUID.nullable().optional().describe("Родительская цель (подцель); null — снять"),
+        level: z
+          .enum(["life", "strategic", "tactical", "operational", "project"])
+          .nullable()
+          .optional()
+          .describe("Уровень на карте целей: life (цель жизни), strategic, tactical, operational, project; null — считать по сроку"),
       },
     },
     async ({ id, ...rest }) => ok(id ? await client.patch(`/api/goals/${enc(id)}`, rest) : await client.post("/api/goals", rest)),
@@ -91,17 +96,18 @@ export function registerGoalsTools(server: Pick<McpServer, "registerTool">, clie
       title: "Привязать к цели",
       description:
         "Связать с целью то, что уже есть в Опоре и приложениях (action=link) или снять связь (action=unlink). Один объект — одна цель, поэтому ничего не считается дважды. " +
-        "type=task — задача Опоры как этап (task_id; milestone=false — просто относится к цели, без этапа). type=practice — привычка (practice_id). " +
+        "type=event — событие/термин Опоры (event_id; у серии цель получает вся серия). type=task — задача Опоры как этап (task_id; milestone=false — просто относится к цели, без этапа). type=practice — привычка (practice_id). " +
         "type=rule — все факты приложения такого вида идут в цель (code: fit.workout, fit.habit_checkin, lingua.lesson, lingua.vocab_review). " +
         "type=fact — один конкретный факт (source, item_id, occurrence YYYY-MM-DD); явная привязка сильнее правила. Связи личные: видны только владельцу, даже у семейных задач. " +
         "id задач — из opora_list/opora_plan; не выдумывайте.",
       inputSchema: {
         action: z.enum(["link", "unlink"]),
-        type: z.enum(["task", "practice", "rule", "fact"]),
+        type: z.enum(["task", "event", "practice", "rule", "fact"]),
         goal_id: UUID.optional().describe("id цели (обязателен для link)"),
         task_id: UUID.optional(),
         milestone: z.boolean().optional().describe("Для type=task: этап цели (по умолчанию true)"),
         practice_id: UUID.optional(),
+        event_id: UUID.optional().describe("Для type=event"),
         code: HUB_CODE.optional().describe("Для type=rule"),
         source: z.enum(["fit", "lingua"]).optional().describe("Для type=fact"),
         item_id: z.string().max(200).optional().describe("Для type=fact"),
