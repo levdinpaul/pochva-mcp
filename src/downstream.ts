@@ -43,6 +43,19 @@ export const STEP_UP_DOWNSTREAM_TOOLS: ReadonlySet<string> = new Set(GW.downstre
  * Группа инструмента по префиксу имени — только среди ВКЛЮЧЁННЫХ групп (MCP_GROUPS); иначе null (unknown_tool).
  * opora_ — локальная группа.
  */
+/** Префиксы групп, переехавших на innovatoor.de (шаг 8 фаза 2, задача 1006). */
+const MOVED_PREFIXES: ReadonlyArray<[string, string]> = [["opora_", "opora"], ["fithilf_", "fithilf"]];
+
+/**
+ * Задача 1006: инструмент выключенной группы opora/fithilf на старом MCP → адрес нового MCP (MCP_MOVED_URL), иначе null.
+ * Включённая группа или пустой movedUrl — null (обычная маршрутизация / unknown_tool).
+ */
+export function movedToolUrl(name: string, groups: readonly string[] = GW.groups, movedUrl: string = GW.movedUrl): string | null {
+  if (!movedUrl) return null;
+  const hit = MOVED_PREFIXES.find(([p]) => name.startsWith(p));
+  return hit && !groups.includes(hit[1]) ? movedUrl : null;
+}
+
 export function appOfTool(name: string, groups: readonly string[] = GW.groups, defs = GW.downstream): AppName | null {
   if (name.startsWith("opora_")) return groups.includes("opora") ? "opora" : null;
   if (name.startsWith("konto_")) return groups.includes("konto") ? "konto" : null;
@@ -51,7 +64,7 @@ export function appOfTool(name: string, groups: readonly string[] = GW.groups, d
 }
 
 /** Поля ошибки приложения, безопасные для передачи модели. */
-const SAFE_KEYS = ["error", "error_description", "message", "connect_url", "confirm_url", "confirmation_id", "summary", "expires_at", "required_scopes", "app"];
+const SAFE_KEYS = ["error", "error_description", "message", "connect_url", "confirm_url", "confirmation_id", "summary", "expires_at", "required_scopes", "app", "moved_to"];
 export function pickSafe(o: Record<string, unknown> | null | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!o) return out;

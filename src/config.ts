@@ -195,6 +195,9 @@ export const GW = {
   resourceName: process.env.MCP_RESOURCE_NAME ?? "Vestora MCP",
   // Доп. абзац в начале instructions (например, «Опора и FitHilf переехали…»); пусто — нет.
   notice: (process.env.MCP_NOTICE ?? "").trim(),
+  // Перенос шаг 8 фаза 2 (задача 1006): куда переехали выключенные группы opora/fithilf. Задан — вызов opora_*/fithilf_*
+  // при выключенной группе → ошибка `moved` со ссылкой (а не unknown_tool). Пусто — прежнее поведение.
+  movedUrl: (process.env.MCP_MOVED_URL ?? "").trim(),
   // Издатель и ресурс access-токенов Vestora ID (claims iss / aud).
   issuer: trimSlash(process.env.VESTORA_ISSUER ?? "https://vestoralife.de"),
   // Все допустимые iss access-токенов: основной + VESTORA_ID_ISSUERS (через запятую; перенос на innovatoor.de).

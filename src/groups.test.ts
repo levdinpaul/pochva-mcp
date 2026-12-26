@@ -10,7 +10,7 @@ delete process.env.MCP_DOWNSTREAM_EXTRA;
 
 const { GW, parseGroups, downstreamDefs } = await import("./config.js");
 const { buildApps, enabledScopes, SCOPE_CATALOG } = await import("./resource.js");
-const { appOfTool } = await import("./downstream.js");
+const { appOfTool, movedToolUrl } = await import("./downstream.js");
 const { gatewayInstructions, GATEWAY_INSTRUCTIONS } = await import("./instructions.js");
 
 const BRIDGE = JSON.stringify([
@@ -76,4 +76,24 @@ test("инструкция: прежний текст для трёх групп
   assert.match(GATEWAY_INSTRUCTIONS, /^Vestora MCP — единый вход в приложения Vestora: Опора \(инструменты opora_\*\), FitHilf \(fithilf_\*\), Lingua \(lingua_\*\)\./);
   const t = gatewayInstructions({ title: "Vestora", groups: ["opora", "fithilf", "lingua"], notice: "X" });
   assert.equal(t, `ВАЖНО: X\n\n${GATEWAY_INSTRUCTIONS}`);
+});
+
+test("1006 фаза 2: vestoralife.de/mcp = только lingua — opora_*/fithilf_* → moved, PRM только lingua:*", () => {
+  const groups = ["lingua"];
+  const NEW = "https://innovatoor.de/app/mcp";
+  assert.equal(appOfTool("opora_add", groups), null);
+  assert.equal(appOfTool("fithilf_get_today", groups), null);
+  assert.equal(appOfTool("lingua_word_add", groups), "lingua");
+  assert.equal(movedToolUrl("opora_add", groups, NEW), NEW);
+  assert.equal(movedToolUrl("fithilf_get_today", groups, NEW), NEW);
+  assert.equal(movedToolUrl("lingua_word_add", groups, NEW), null, "lingua не переехала");
+  assert.equal(movedToolUrl("bridge_status", groups, NEW), null, "чужие префиксы — unknown_tool");
+  assert.equal(movedToolUrl("opora_add", groups, ""), null, "без MCP_MOVED_URL — прежнее поведение");
+  assert.equal(movedToolUrl("opora_add", ["opora", "lingua"], NEW), null, "группа включена — маршрутизация как раньше");
+  const s = enabledScopes(groups);
+  assert.ok(s.length > 0 && s.every((x) => x.startsWith("lingua:")), s.join(" "));
+  const t = gatewayInstructions({ title: "Vestora", groups, notice: "N" });
+  assert.match(t, /^ВАЖНО: N/);
+  assert.match(t, /moved/);
+  assert.doesNotMatch(t, /--- ОПОРА ---/);
 });
