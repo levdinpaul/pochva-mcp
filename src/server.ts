@@ -183,7 +183,7 @@ function startGateway(): void {
   });
 
   // GET /mcp → 405 + WWW-Authenticate: клиент находит OAuth discovery даже если пробует GET первым
-  app.get("/mcp", (_req: Request, res: Response) => {
+  app.get("/mcp", (req: Request, res: Response) => {
     res.set("WWW-Authenticate", gwWwwAuthenticate(false, req.headers.host));
     res.status(405).json({ error: "method_not_allowed" });
   });
