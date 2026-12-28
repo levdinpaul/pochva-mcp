@@ -88,11 +88,40 @@ export function expectedIssuer(token: string, issuers: readonly string[] = GW.is
 
 export type AuthResult = { ok: true; principal: Principal } | { ok: false; reason: string; hadToken: boolean };
 
+/** Заявленный aud без проверки подписи — только чтобы выбрать, какой из двух адресов проверять. */
+function claimsAudience(token: string, audience: string): boolean {
+  try {
+    const aud = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"))?.aud;
+    return Array.isArray(aud) ? aud.includes(audience) : aud === audience;
+  } catch {
+    return false;
+  }
+}
+
+/** Адрес, по которому пришёл запрос (по Host): основной или зеркало на втором домене. */
+export interface Site {
+  resource: string;
+  issuer: string;
+  prmUrl: string;
+}
+
+export function siteFor(host: string | undefined, mirror: string = GW.mirrorResource): Site {
+  if (mirror) {
+    const u = new URL(mirror);
+    if ((host ?? "").trim().toLowerCase().replace(/:\d+$/, "") === u.hostname) {
+      return { resource: mirror, issuer: u.origin, prmUrl: `${u.origin}/.well-known/oauth-protected-resource${u.pathname}` };
+    }
+  }
+  return { resource: GW.resource, issuer: GW.issuer, prmUrl: prmUrl() };
+}
+
 /** Проверка `Authorization: Bearer <access-токен Vestora ID>`: подпись, iss, aud=resource, typ=at+jwt, exp, scope. */
 export async function authenticate(header: string | undefined): Promise<AuthResult> {
   if (!header || !/^Bearer\s+\S+$/i.test(header)) return { ok: false, reason: "no_token", hadToken: false };
   const token = header.replace(/^Bearer\s+/i, "").trim();
-  const r = await verifyRs256(token, { issuer: expectedIssuer(token), audience: GW.resource, typ: "at+jwt", jwks: getJwks() });
+  // Токен зеркала принимается только с issuer своего домена — основной список issuer не расширяется.
+  const mirror = GW.mirrorResource && claimsAudience(token, GW.mirrorResource) ? GW.mirrorResource : "";
+  const r = await verifyRs256(token, { issuer: mirror ? new URL(mirror).origin : expectedIssuer(token), audience: mirror || GW.resource, typ: "at+jwt", jwks: getJwks() });
   if (!r.ok) return { ok: false, reason: r.reason, hadToken: true };
   const c = r.claims;
   if (typeof c.gid !== "string" || !c.gid) return { ok: false, reason: "gid", hadToken: true };
@@ -118,16 +147,17 @@ export function prmUrl(): string {
 }
 
 /** Значение WWW-Authenticate для 401 (RFC 6750 + RFC 9728). */
-export function wwwAuthenticate(hadToken: boolean): string {
-  const base = `Bearer resource_metadata="${prmUrl()}"`;
+export function wwwAuthenticate(hadToken: boolean, host?: string): string {
+  const base = `Bearer resource_metadata="${siteFor(host).prmUrl}"`;
   return hadToken ? `${base}, error="invalid_token"` : base;
 }
 
 /** Protected Resource Metadata (RFC 9728). */
-export function protectedResourceMetadata(): Record<string, unknown> {
+export function protectedResourceMetadata(host?: string): Record<string, unknown> {
+  const site = siteFor(host);
   return {
-    resource: GW.resource,
-    authorization_servers: [GW.issuer],
+    resource: site.resource,
+    authorization_servers: [site.issuer],
     scopes_supported: enabledScopes(),
     bearer_methods_supported: ["header"],
     resource_name: GW.resourceName,
@@ -135,9 +165,9 @@ export function protectedResourceMetadata(): Record<string, unknown> {
 }
 
 export function mountResourceMetadata(app: Express): void {
-  const h = (_req: Request, res: Response): void => {
+  const h = (req: Request, res: Response): void => {
     res.set("Cache-Control", "public, max-age=300");
-    res.json(protectedResourceMetadata());
+    res.json(protectedResourceMetadata(req.headers?.host));
   };
   app.get("/.well-known/oauth-protected-resource", h);
   app.get("/.well-known/oauth-protected-resource/mcp", h);

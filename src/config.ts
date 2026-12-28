@@ -204,6 +204,8 @@ export const GW = {
   // Пусто/не задано — только основной (прежнее поведение). Основной в PRM и discovery не меняется.
   issuers: issuerList(trimSlash(process.env.VESTORA_ISSUER ?? "https://vestoralife.de"), process.env.VESTORA_ID_ISSUERS),
   resource: process.env.VESTORA_MCP_RESOURCE ?? "https://vestoralife.de/mcp",
+  // Тот же MCP на втором домене (2721, conanta.de): его issuer = origin этого адреса. Пусто — только основной.
+  mirrorResource: (process.env.VESTORA_MCP_MIRROR_RESOURCE ?? "").trim(),
   // JWKS ядра (внутри docker-сети) и endpoint token exchange.
   jwksUrl: process.env.VESTORA_JWKS_URL ?? "http://opora-core:3000/oidc/jwks",
   tokenUrl: process.env.VESTORA_TOKEN_URL ?? "http://opora-core:3000/oidc/token",

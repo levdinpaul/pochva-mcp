@@ -11,7 +11,7 @@ delete process.env.VESTORA_ID_ISSUERS;
 delete process.env.VESTORA_MCP_RESOURCE;
 
 const { GW, issuerList } = await import("./config.js");
-const { authenticate, setJwks, expectedIssuer, protectedResourceMetadata } = await import("./resource.js");
+const { authenticate, setJwks, expectedIssuer, protectedResourceMetadata, wwwAuthenticate } = await import("./resource.js");
 
 const OLD = "https://vestoralife.de";
 const NEW = "https://innovatoor.de";
@@ -74,4 +74,22 @@ test("iss из списка не отменяет остальные прове�
     assert.deepEqual(await authenticate(bearer(forged)), { ok: false, reason: "signature", hadToken: true });
     assert.equal(expectedIssuer("garbage"), OLD);
   });
+});
+
+test("зеркало на conanta.de (2721): свой aud только со своим issuer, PRM по Host", async () => {
+  const g = GW as unknown as { mirrorResource: string };
+  const mirror = "https://conanta.de/app/mcp";
+  g.mirrorResource = mirror;
+  try {
+    assert.equal((await authenticate(bearer(at({ aud: mirror, iss: "https://conanta.de" })))).ok, true);
+    assert.equal((await authenticate(bearer(at({ aud: mirror, iss: OLD })))).ok, false);
+    assert.equal((await authenticate(bearer(at({ aud: RESOURCE, iss: "https://conanta.de" })))).ok, false);
+    assert.equal((await authenticate(bearer(at()))).ok, true);
+    assert.equal(protectedResourceMetadata("conanta.de").resource, mirror);
+    assert.deepEqual(protectedResourceMetadata("conanta.de").authorization_servers, ["https://conanta.de"]);
+    assert.equal(protectedResourceMetadata("innovatoor.de").resource, RESOURCE);
+    assert.ok(wwwAuthenticate(false, "conanta.de").includes("https://conanta.de/.well-known/oauth-protected-resource/app/mcp"));
+  } finally {
+    g.mirrorResource = "";
+  }
 });

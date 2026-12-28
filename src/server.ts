@@ -145,7 +145,7 @@ function startGateway(): void {
     const auth = await authenticate(req.header("authorization"));
     if (!auth.ok) {
       audit("mcp.unauthorized", { reason: auth.reason });
-      res.set("WWW-Authenticate", gwWwwAuthenticate(auth.hadToken));
+      res.set("WWW-Authenticate", gwWwwAuthenticate(auth.hadToken, req.headers.host));
       res.status(401).json({ error: auth.hadToken ? "invalid_token" : "unauthorized" });
       return;
     }
@@ -162,7 +162,7 @@ function startGateway(): void {
     // Отозванный грант → 401 (exchange ответил invalid_grant), а не «успешный» JSON-RPC.
     if ((await preflight(principal, req.body, deps)) === "revoked") {
       audit("mcp.revoked", { gid: principal.gid });
-      res.set("WWW-Authenticate", gwWwwAuthenticate(true));
+      res.set("WWW-Authenticate", gwWwwAuthenticate(true, req.headers.host));
       res.status(401).json({ error: "invalid_token" });
       return;
     }
@@ -184,7 +184,7 @@ function startGateway(): void {
 
   // GET /mcp → 405 + WWW-Authenticate: клиент находит OAuth discovery даже если пробует GET первым
   app.get("/mcp", (_req: Request, res: Response) => {
-    res.set("WWW-Authenticate", gwWwwAuthenticate(false));
+    res.set("WWW-Authenticate", gwWwwAuthenticate(false, req.headers.host));
     res.status(405).json({ error: "method_not_allowed" });
   });
   app.all("/mcp", (_req: Request, res: Response) => {
