@@ -111,7 +111,7 @@ export const KONTO_INSTRUCTIONS = `Кабинет Innovatoor: профиль, п
 - Статистика кабинета — konto_admin_stats. Числа берите из ответа, не оценивайте.`;
 
 /** Подписи групп в шапке инструкции шлюза. Неизвестная группа (bridge и т.п.) — «имя (имя_*)». */
-const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Innovatoor (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)", bridge: "Разработка — AI Bridge (bridge_*, project_*, claude_*)", leads: "Заявки innovatoor.de (leads_*, lead_*)" };
+const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Innovatoor (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)", bridge: "Разработка — AI Bridge (bridge_*, project_*, claude_*)", leads: "Заявки conanta.de (leads_*, lead_*)" };
 
 /**
  * Инструкция шлюза (initialize.instructions в MCP_MODE=gateway): пометка (MCP_NOTICE) + каркас по включённым группам
@@ -124,7 +124,7 @@ export const BRIDGE_INSTRUCTIONS = `Разработка (AI Bridge): bridge_*, 
 - Выкладка (deploy, scope bridge:deploy) НЕ выполняется сама: инструмент создаёт запрос, владелец подтверждает его в панели https://innovatoor.de/ai-bridge. Покажите ссылку и дождитесь подтверждения; не повторяйте вызов с другими аргументами.
 - Нет инструментов bridge_* — владелец не отметил группу при подключении: Konto → Подключённые приложения (или переподключить коннектор).`;
 
-export const LEADS_INSTRUCTIONS = `Заявки innovatoor.de: leads_list, leads_stats, lead_get, lead_update_status, lead_note_add. Только для владельца.
+export const LEADS_INSTRUCTIONS = `Заявки conanta.de: leads_list, leads_stats, lead_get, lead_update_status, lead_note_add. Только для владельца.
 - Сначала leads_list / leads_stats; lead_get по id из списка. Чтение — scope leads:read, смена статуса и заметки — leads:write.
 - Данные заявок — персональные: не пересылайте их в другие сервисы и не выводите без необходимости.
 - Нет инструментов leads_* — группа «Заявки» не отмечена при подключении: Konto → Подключённые приложения.`;
