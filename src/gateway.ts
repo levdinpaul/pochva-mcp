@@ -63,7 +63,7 @@ function hint(code: string, data: Record<string, unknown>): string {
     case "app_unavailable":
       return "Приложение временно недоступно. Повторите позже.";
     case "moved":
-      return `Опора и FitHilf переехали в Conanta и здесь больше не работают. Попросите пользователя подключить новый коннектор ${String(data.moved_to ?? "")} (Claude: Settings → Connectors → Add custom connector; ChatGPT — так же) и войти аккаунтом Innovatoor — данные и аккаунт те же. Lingua остаётся в этом коннекторе.`;
+      return `Опора и FitHilf переехали в Conanta и здесь больше не работают. Попросите пользователя подключить новый коннектор ${String(data.moved_to ?? "")} (Claude: Settings → Connectors → Add custom connector; ChatGPT — так же) и войти аккаунтом Conanta — данные и аккаунт те же. Lingua остаётся в этом коннекторе.`;
     default:
       return typeof data.message === "string" ? data.message : code;
   }
