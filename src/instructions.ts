@@ -30,7 +30,7 @@ export const INSTRUCTIONS = `Опора — личный планировщик 
 - Чеки покупок → opora_receipt_list (магазин, дата, сумма) / opora_receipt_get (позиции, траты из чека, image_url).
 
 НАСТРОЙКИ
-- Прочитать всё → opora_settings_get (язык аккаунта, часовой пояс, умолчание личное/семейное, напоминания, push). Менять → opora_settings_update, ТОЛЬКО по прямой просьбе пользователя: default_scope, lead_minutes, lead_days, web_push, push_content. Язык меняется в аккаунте Innovatoor (Konto), не здесь; пароль, e-mail, оплата — недоступны.
+- Прочитать всё → opora_settings_get (язык аккаунта, часовой пояс, умолчание личное/семейное, напоминания, push). Менять → opora_settings_update, ТОЛЬКО по прямой просьбе пользователя: default_scope, lead_minutes, lead_days, web_push, push_content. Язык меняется в аккаунте Conanta (Konto), не здесь; пароль, e-mail, оплата — недоступны.
 
 ПОЧТА (только чтение)
 - Подключённые ящики (Gmail, Outlook/Hotmail, Яндекс, Mail.ru) → opora_mail_accounts. Ящика нет или status=error → попросите пользователя подключить/переподключить его в Опоре (настройки → почта). Пароли, коды и токены в чат НЕ просите и не принимайте.
@@ -104,24 +104,24 @@ export const INSTRUCTIONS = `Опора — личный планировщик 
 - Коротко: что создано/изменено, на когда, чьё (личное/семейное, кому назначено), какая сфера. При status=conflict/exists/error — прямо скажите об этом.`;
 
 /** Правила группы konto (задача 9691). */
-export const KONTO_INSTRUCTIONS = `Кабинет Innovatoor: профиль, продукты (opora, fit, lingua), подключённые приложения, сессии. Админ-инструменты (konto_admin_*) работают только у владельца.
+export const KONTO_INSTRUCTIONS = `Кабинет Conanta: профиль, продукты (opora, fit, lingua), подключённые приложения, сессии. Админ-инструменты (konto_admin_*) работают только у владельца.
 - Чтение: konto_profile_get, konto_products_list, konto_apps_list, konto_sessions_list. Не показывайте и не выдумывайте токены, пароли, хэши — их нет в ответах.
 - konto_app_revoke и konto_admin_entitlement_set требуют подтверждения человеком: покажите confirm_url, после подтверждения повторите ТОТ ЖЕ вызов с confirmation_id.
 - Подарок/пробный период: plan=gift (days не задан — бессрочно) или plan=trial (days обязателен); active=false отключает право. Сначала найдите пользователя: konto_admin_users_list → konto_admin_user_get.
 - Статистика кабинета — konto_admin_stats. Числа берите из ответа, не оценивайте.`;
 
 /** Подписи групп в шапке инструкции шлюза. Неизвестная группа (bridge и т.п.) — «имя (имя_*)». */
-const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Innovatoor (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)", bridge: "Разработка — AI Bridge (bridge_*, project_*, claude_*)", leads: "Заявки conanta.de (leads_*, lead_*)" };
+const GROUP_LABEL: Record<string, string> = { konto: "Кабинет Conanta (konto_*)", opora: "Опора (инструменты opora_*)", fithilf: "FitHilf (fithilf_*)", lingua: "Lingua (lingua_*)", bridge: "Разработка — AI Bridge (bridge_*, project_*, claude_*)", leads: "Заявки conanta.de (leads_*, lead_*)" };
 
 /**
  * Инструкция шлюза (initialize.instructions в MCP_MODE=gateway): пометка (MCP_NOTICE) + каркас по включённым группам
  * + правила Опоры (если группа opora включена). Для групп opora,fithilf,lingua без пометки — прежний текст байт-в-байт.
  */
 /** Разделы владельца (9687): видны только при включённых группах bridge/leads (это админский innovatoor.de/mcp). */
-export const BRIDGE_INSTRUCTIONS = `Разработка (AI Bridge): bridge_*, project_*, claude_* — проекты, задачи Claude Code, сборка и выкладка сайтов Innovatoor. Только для владельца: у остальных этих инструментов нет.
+export const BRIDGE_INSTRUCTIONS = `Разработка (AI Bridge): bridge_*, project_*, claude_* — проекты, задачи Claude Code, сборка и выкладка сайтов Conanta. Только для владельца: у остальных этих инструментов нет.
 - Начните с bridge_health и project_list; id проектов и задач берите только из результатов чтения.
 - Чтение — scope bridge:read, запуск задач и правки — bridge:write.
-- Выкладка (deploy, scope bridge:deploy) НЕ выполняется сама: инструмент создаёт запрос, владелец подтверждает его в панели https://innovatoor.de/ai-bridge. Покажите ссылку и дождитесь подтверждения; не повторяйте вызов с другими аргументами.
+- Выкладка (deploy, scope bridge:deploy) НЕ выполняется сама: инструмент создаёт запрос, владелец подтверждает его в панели https://conanta.de/ai-bridge. Покажите ссылку и дождитесь подтверждения; не повторяйте вызов с другими аргументами.
 - Нет инструментов bridge_* — владелец не отметил группу при подключении: Konto → Подключённые приложения (или переподключить коннектор).`;
 
 export const LEADS_INSTRUCTIONS = `Заявки conanta.de: leads_list, leads_stats, lead_get, lead_update_status, lead_note_add. Только для владельца.
@@ -142,7 +142,7 @@ export function gatewayInstructions(o: { title: string; groups: readonly string[
 - moved — инструмент переехал на другой MCP: передайте пользователю moved_to, пусть подключит этот коннектор и войдёт тем же аккаунтом.
 Не обходите отказы и не выдумывайте id: берите их из результатов чтения.`;
   const notice = o.notice ? `ВАЖНО: ${o.notice}\n\n` : "";
-  const konto = o.groups.includes("konto") ? `\n\n--- КАБИНЕТ INNOVATOOR (konto_*) ---\n${KONTO_INSTRUCTIONS}` : "";
+  const konto = o.groups.includes("konto") ? `\n\n--- КАБИНЕТ CONANTA (konto_*) ---\n${KONTO_INSTRUCTIONS}` : "";
   const bridge = o.groups.includes("bridge") ? `\n\n--- РАЗРАБОТКА (bridge_*, project_*, claude_*) ---\n${BRIDGE_INSTRUCTIONS}` : "";
   const leads = o.groups.includes("leads") ? `\n\n--- ЗАЯВКИ (leads_*, lead_*) ---\n${LEADS_INSTRUCTIONS}` : "";
   return `${notice}${head}${o.groups.includes("opora") ? `\n\n--- ОПОРА ---\n${INSTRUCTIONS}` : ""}${konto}${bridge}${leads}`;

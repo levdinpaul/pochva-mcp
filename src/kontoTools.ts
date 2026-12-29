@@ -48,7 +48,7 @@ export function registerKontoTools(server: Pick<McpServer, "registerTool">, clie
     );
   };
 
-  reg("konto_profile_get", "Мой профиль Innovatoor", "Профиль владельца подключения: логин, e-mail, имя, язык. Без паролей и токенов.", {});
+  reg("konto_profile_get", "Мой профиль Conanta", "Профиль владельца подключения: логин, e-mail, имя, язык. Без паролей и токенов.", {});
   reg("konto_products_list", "Мои продукты", "Права на продукты (opora, fit, lingua): статус, тариф (plan: free/gift/trial), источник, срок (until), active — действует ли сейчас.", {});
   reg("konto_apps_list", "Подключённые приложения", "Подключённые MCP-приложения (ChatGPT, Claude и т.п.): id гнезда доступа, имя, MCP-адрес, разрешения, когда подключено и использовано.", {});
   reg("konto_sessions_list", "Мои сессии", "Активные сессии входа в кабинет: время входа и срок. Без идентификаторов сессий.", {});
@@ -61,7 +61,7 @@ export function registerKontoTools(server: Pick<McpServer, "registerTool">, clie
   reg(
     "konto_admin_users_list",
     "Админ: список пользователей",
-    "Пользователи Innovatoor (только владелец): id, e-mail, логин, имя, источник регистрации, подтверждён ли e-mail, дата регистрации, активные продукты. Поиск q — по e-mail, логину, имени (подстрока).",
+    "Пользователи Conanta (только владелец): id, e-mail, логин, имя, источник регистрации, подтверждён ли e-mail, дата регистрации, активные продукты. Поиск q — по e-mail, логину, имени (подстрока).",
     { q: z.string().max(100).optional().describe("Подстрока для поиска"), limit: z.number().int().min(1).max(100).optional().describe("Сколько записей (по умолчанию 20)"), offset: z.number().int().min(0).max(100000).optional().describe("Смещение") },
   );
   reg("konto_admin_user_get", "Админ: карточка пользователя", "Подробности по пользователю (только владелец): профиль без паролей, права на продукты (status/plan/source/until), число активных сессий и подключений MCP.", {
